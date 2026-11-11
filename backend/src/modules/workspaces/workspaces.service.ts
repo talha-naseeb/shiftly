@@ -32,6 +32,7 @@ import {
   ConvertToBusinessDto,
   CreateInviteDto,
   CreateWorkspaceDto,
+  PlatformUpdateWorkspaceDto,
   UpdateMemberDto,
   UpdateWorkspaceDto,
   UpsertSsoConnectionDto,
@@ -91,7 +92,11 @@ export class WorkspacesService {
     entitlements: WorkspaceEntitlements;
   }> {
     const existingMembership = await this.prisma.membership.findFirst({
-      where: { userId, status: MembershipStatus.ACTIVE },
+      where: {
+        userId,
+        status: MembershipStatus.ACTIVE,
+        workspace: { status: WorkspaceStatus.ACTIVE },
+      },
       include: { workspace: { include: { subscription: true } } },
       orderBy: { joinedAt: 'asc' },
     });
@@ -111,6 +116,13 @@ export class WorkspacesService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) {
       throw new NotFoundException('User not found.');
+    }
+
+    const totalMemberships = await this.prisma.membership.count({ where: { userId } });
+    if (totalMemberships > 0) {
+      throw new ForbiddenException(
+        'Your workspace access is currently suspended or inactive. Contact Shiftly support.',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
@@ -645,13 +657,45 @@ export class WorkspacesService {
     };
   }
 
+  private async validatePlanAndSeatConstraints(
+    workspaceId: string,
+    planCode?: WorkspacePlanCode,
+    seatsPurchased?: number,
+  ) {
+    const seats = await this.getSeatSummary(workspaceId);
+    if (seatsPurchased !== undefined && seatsPurchased < seats.usedSeats) {
+      throw new BadRequestException(
+        `Cannot reduce seats below currently used seats (${seats.usedSeats}).`,
+      );
+    }
+
+    if (
+      planCode &&
+      (planCode === WorkspacePlanCode.INDIVIDUAL_FREE ||
+        planCode === WorkspacePlanCode.INDIVIDUAL_PRO) &&
+      seats.activeMembers > 1
+    ) {
+      throw new BadRequestException(
+        'Cannot downgrade to an Individual plan while more than one member belongs to the workspace.',
+      );
+    }
+  }
+
   async updateCurrentWorkspace(workspaceId: string, actorUserId: string, dto: UpdateWorkspaceDto) {
     const actor = await this.requireMembership(workspaceId, actorUserId);
     if (actor.role !== MembershipRole.OWNER && actor.role !== MembershipRole.HR_ADMIN) {
       throw new ForbiddenException('Only Workspace Owners or HR Admins can update workspace settings.');
     }
-    if ((dto.planCode !== undefined || dto.seatsPurchased !== undefined) && actor.role !== MembershipRole.OWNER) {
-      throw new ForbiddenException('Only a Workspace Owner can change the plan or seat allocation.');
+    if (dto.planCode !== undefined || dto.seatsPurchased !== undefined) {
+      const actorUser = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { isPlatformAdmin: true },
+      });
+      if (!actorUser?.isPlatformAdmin || actor.role !== MembershipRole.OWNER) {
+        throw new ForbiddenException(
+          'Plan and seat allocations are managed by the Shiftly platform operator.',
+        );
+      }
     }
 
     const workspace = await this.prisma.workspace.findUnique({
@@ -662,23 +706,7 @@ export class WorkspacesService {
       throw new NotFoundException('Workspace not found.');
     }
 
-    const seats = await this.getSeatSummary(workspaceId);
-    if (dto.seatsPurchased !== undefined && dto.seatsPurchased < seats.usedSeats) {
-      throw new BadRequestException(
-        `Cannot reduce seats below currently used seats (${seats.usedSeats}).`,
-      );
-    }
-
-    if (
-      dto.planCode &&
-      (dto.planCode === WorkspacePlanCode.INDIVIDUAL_FREE ||
-        dto.planCode === WorkspacePlanCode.INDIVIDUAL_PRO) &&
-      seats.activeMembers > 1
-    ) {
-      throw new BadRequestException(
-        'Cannot downgrade to an Individual plan while more than one member belongs to the workspace.',
-      );
-    }
+    await this.validatePlanAndSeatConstraints(workspaceId, dto.planCode, dto.seatsPurchased);
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.workspace.update({
@@ -1297,5 +1325,155 @@ export class WorkspacesService {
       });
       cursor = row?.reportsToMembershipId ?? null;
     }
+  }
+
+  async listPlatformWorkspaces(search?: string, status?: WorkspaceStatus) {
+    const trimmed = search?.trim();
+    const workspaces = await this.prisma.workspace.findMany({
+      where: {
+        ...(status ? { status } : {}),
+        ...(trimmed
+          ? {
+              OR: [
+                { name: { contains: trimmed, mode: 'insensitive' } },
+                { slug: { contains: trimmed, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        subscription: true,
+        memberships: {
+          where: { role: MembershipRole.OWNER, status: MembershipStatus.ACTIVE },
+          take: 1,
+          include: {
+            user: { select: { id: true, email: true, fullName: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    return Promise.all(
+      workspaces.map(async (w) => {
+        const seats = await this.getSeatSummary(w.id);
+        const entitlements = getEntitlementsForPlan(w.planCode, w.subscription?.seatsPurchased);
+        const owner = w.memberships[0]?.user ?? null;
+        return {
+          id: w.id,
+          type: w.type,
+          name: w.name,
+          nameAr: w.nameAr,
+          slug: w.slug,
+          country: w.country,
+          timezone: w.timezone,
+          currency: w.currency,
+          planCode: w.planCode,
+          status: w.status,
+          createdAt: w.createdAt,
+          owner,
+          entitlements,
+          seats,
+        };
+      }),
+    );
+  }
+
+  async updatePlatformWorkspace(
+    workspaceId: string,
+    actorUserId: string,
+    dto: PlatformUpdateWorkspaceDto,
+    actorWorkspaceId?: string | null,
+  ) {
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      include: { subscription: true },
+    });
+    if (!workspace) {
+      throw new NotFoundException('Workspace not found.');
+    }
+
+    if (
+      actorWorkspaceId &&
+      actorWorkspaceId === workspaceId &&
+      dto.status &&
+      dto.status !== WorkspaceStatus.ACTIVE
+    ) {
+      throw new BadRequestException(
+        'Switch to another workspace before suspending your active session workspace.',
+      );
+    }
+
+    await this.validatePlanAndSeatConstraints(workspaceId, dto.planCode, dto.seatsPurchased);
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.workspace.update({
+        where: { id: workspaceId },
+        data: {
+          ...(dto.planCode !== undefined ? { planCode: dto.planCode } : {}),
+          ...(dto.status !== undefined ? { status: dto.status } : {}),
+        },
+        include: { subscription: true },
+      });
+
+      const resolvedPlan = dto.planCode ?? updated.planCode;
+      const defaultSeats = getEntitlementsForPlan(resolvedPlan).maxSeats;
+      // Align seat cap with new plan on plan change unless an explicit override was provided.
+      const targetSeats =
+        dto.seatsPurchased ??
+        (dto.planCode !== undefined ? defaultSeats : updated.subscription?.seatsPurchased ?? defaultSeats);
+
+      if (dto.planCode !== undefined || dto.seatsPurchased !== undefined || dto.status !== undefined) {
+        await tx.subscription.upsert({
+          where: { workspaceId },
+          update: {
+            seatsPurchased: targetSeats,
+            ...(dto.status !== undefined ? { status: dto.status } : {}),
+          },
+          create: {
+            workspaceId,
+            provider: 'INTERNAL',
+            seatsPurchased: targetSeats,
+            status: dto.status ?? WorkspaceStatus.ACTIVE,
+          },
+        });
+      }
+
+      if (dto.status !== undefined && dto.status !== WorkspaceStatus.ACTIVE) {
+        await tx.membership.updateMany({
+          where: { workspaceId },
+          data: { sessionVersion: { increment: 1 } },
+        });
+        await tx.authSession.updateMany({
+          where: { workspaceId, revokedAt: null },
+          data: { revokedAt: new Date(), revokeReason: SessionRevokeReason.DEACTIVATED },
+        });
+      }
+
+      await this.audit.record(
+        {
+          workspaceId,
+          actorUserId,
+          action: 'PLATFORM_WORKSPACE_UPDATED',
+          resource: 'Workspace',
+          details: {
+            previousPlan: workspace.planCode,
+            newPlan: updated.planCode,
+            previousStatus: workspace.status,
+            newStatus: updated.status,
+            seatsPurchased: targetSeats,
+          },
+        },
+        tx,
+      );
+
+      return {
+        workspace: updated,
+        entitlements: getEntitlementsForPlan(resolvedPlan, targetSeats),
+      };
+    });
+
+    const seats = await this.getSeatSummary(workspaceId);
+    return { ...result, seats };
   }
 }

@@ -1,0 +1,39 @@
+import { Body, Controller, Get, Param, Patch, Query, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { WorkspaceStatus } from '@prisma/client';
+import { AuthenticatedUser, CurrentUser } from '../../common/decorators/current-user.decorator';
+import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
+import { PlatformUpdateWorkspaceDto } from './dto/workspaces.dto';
+import { WorkspacesService } from './workspaces.service';
+
+@ApiTags('Platform Super Admin')
+@ApiBearerAuth()
+@UseGuards(PlatformAdminGuard)
+@Controller('platform/workspaces')
+export class PlatformWorkspacesController {
+  constructor(private readonly workspacesService: WorkspacesService) {}
+
+  @Get()
+  @ApiOperation({ summary: 'List all client workspaces for the Shiftly platform operator' })
+  listAll(
+    @Query('search') search?: string,
+    @Query('status') status?: WorkspaceStatus,
+  ) {
+    return this.workspacesService.listPlatformWorkspaces(search, status);
+  }
+
+  @Patch(':id')
+  @ApiOperation({ summary: 'Update a workspace plan, seat cap, or active/suspended status' })
+  updateWorkspace(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') workspaceId: string,
+    @Body() dto: PlatformUpdateWorkspaceDto,
+  ) {
+    return this.workspacesService.updatePlatformWorkspace(
+      workspaceId,
+      user.id,
+      dto,
+      user.workspaceId,
+    );
+  }
+}

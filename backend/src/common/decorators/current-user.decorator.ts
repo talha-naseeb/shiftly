@@ -9,6 +9,7 @@ export interface AuthenticatedUser {
   department?: string | null;
   name: string;
   canAccessWebAdmin?: boolean;
+  isPlatformAdmin?: boolean;
   sessionId?: string;
   mustChangePassword?: boolean;
   workspaceId?: string | null;

@@ -56,6 +56,11 @@ const AuditLogsView = lazy(() =>
 const WorkspacesView = lazy(() =>
   import('./components/WorkspacesView').then((m) => ({ default: m.WorkspacesView })),
 );
+const PlatformWorkspacesView = lazy(() =>
+  import('./components/PlatformWorkspacesView').then((m) => ({
+    default: m.PlatformWorkspacesView,
+  })),
+);
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<AdminTab>(() =>
@@ -152,8 +157,8 @@ export const App: React.FC = () => {
   const loadRouteData = useCallback(
     async (tab: AdminTab, force = false) => {
       if (!session) return;
-      // /logs and /workspaces manage their own requests inside their views
-      if (tab === 'logs' || tab === 'workspaces') return;
+      // /logs, /workspaces, and /platform manage their own requests inside their views
+      if (tab === 'logs' || tab === 'workspaces' || tab === 'platform') return;
 
       setLoadError(null);
       const tasks: Promise<void>[] = [];
@@ -465,6 +470,10 @@ export const App: React.FC = () => {
                   setSelectedPunch(null);
                 }}
               />
+            )}
+
+            {currentTab === 'platform' && (
+              <PlatformWorkspacesView isArabic={isArabic} session={session} />
             )}
 
             {currentTab === 'logs' && <AuditLogsView isArabic={isArabic} />}

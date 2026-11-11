@@ -200,4 +200,20 @@ describe('WorkspacesService', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('blocks non-platform owners from self-upgrading plan or seats via updateCurrentWorkspace', async () => {
+    const { prisma, service } = buildService();
+    prisma.membership.findUnique.mockResolvedValue({
+      id: 'mem-owner',
+      workspaceId: 'ws-1',
+      userId: 'user-owner',
+      role: MembershipRole.OWNER,
+      status: MembershipStatus.ACTIVE,
+    });
+    prisma.user.findUnique.mockResolvedValue({ isPlatformAdmin: false });
+
+    await expect(
+      service.updateCurrentWorkspace('ws-1', 'user-owner', { planCode: WorkspacePlanCode.ENTERPRISE }),
+    ).rejects.toThrow(ForbiddenException);
+  });
 });

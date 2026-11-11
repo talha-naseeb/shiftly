@@ -8,6 +8,7 @@ const VALID_TABS: readonly AdminTab[] = [
   'employees',
   'payroll',
   'workspaces',
+  'platform',
   'logs',
 ];
 

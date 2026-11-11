@@ -72,13 +72,14 @@ async function main() {
   // 2. Seed Super Admin (C-Level Executive & System Owner)
   const superAdmin = await prisma.user.upsert({
     where: { email: 'superadmin@macqhr.sa' },
-    update: {},
+    update: { isPlatformAdmin: true },
     create: {
       employeeId: 'EMP-001',
       email: 'superadmin@macqhr.sa',
       passwordHash: defaultPasswordHash,
       role: UserRole.SUPER_ADMIN,
       canAccessWebAdmin: true,
+      isPlatformAdmin: true,
       isAttendanceExempt: true,
       firstName: 'Sultan',
       lastName: 'Al-Otaibi',

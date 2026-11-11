@@ -265,6 +265,8 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
     }
   };
 
+  const isPlatformAdmin = Boolean(session.user.isPlatformAdmin);
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -277,7 +279,9 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
         timezone: wsTimezone.trim(),
         currency: wsCurrency.trim(),
         leaveApprovalPolicy: wsPolicy,
-        ...(isOwner ? { planCode: wsPlan, seatsPurchased: Number(wsSeats) || undefined } : {}),
+        ...(isPlatformAdmin && isOwner
+          ? { planCode: wsPlan, seatsPurchased: Number(wsSeats) || undefined }
+          : {}),
       });
       setBanner({
         type: 'ok',
@@ -764,11 +768,11 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'الخطة (للمالك)' : 'Plan (Owner only)'}
+                  {isArabic ? 'الخطة (تُدار من المنصة)' : 'Plan (Platform Managed)'}
                 </label>
                 <select
                   value={wsPlan}
-                  disabled={!isOwner}
+                  disabled={!isPlatformAdmin || !isOwner}
                   onChange={(e) => setWsPlan(e.target.value as AdminWorkspaceSummary['planCode'])}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
                 >
@@ -786,7 +790,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                 <input
                   type="number"
                   min={1}
-                  disabled={!isOwner}
+                  disabled={!isPlatformAdmin || !isOwner}
                   value={wsSeats}
                   onChange={(e) => setWsSeats(e.target.value)}
                   className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"

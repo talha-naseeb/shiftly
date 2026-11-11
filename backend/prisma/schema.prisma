@@ -157,6 +157,7 @@ model User {
   remoteLocation     String? // e.g. "Lahore, Pakistan (Remote Hub)"
   isAttendanceExempt Boolean @default(false) // e.g. Executive Super Admins
   canAccessWebAdmin  Boolean @default(false) // True for SUPER_ADMIN & HR_ADMIN
+  isPlatformAdmin    Boolean @default(false) // True only for Shiftly SaaS operators
 
   // Authentication & Session Security
   mustChangePassword  Boolean   @default(false)

@@ -53,6 +53,7 @@ interface SessionSubject {
   firstName: string;
   lastName: string;
   canAccessWebAdmin: boolean;
+  isPlatformAdmin?: boolean;
 }
 
 interface RequestMeta {
@@ -336,8 +337,14 @@ export class AuthService {
     if (rotated.membershipId && rotated.workspaceId) {
       const membership = await this.prisma.membership.findUnique({
         where: { id: rotated.membershipId },
+        include: { workspace: { select: { status: true } } },
       });
-      if (!membership || membership.status !== 'ACTIVE' || membership.workspaceId !== rotated.workspaceId) {
+      if (
+        !membership ||
+        membership.status !== 'ACTIVE' ||
+        membership.workspace.status !== 'ACTIVE' ||
+        membership.workspaceId !== rotated.workspaceId
+      ) {
         await this.sessionService.revoke(rotated.sessionId, SessionRevokeReason.DEACTIVATED);
         throw new UnauthorizedException('Your workspace membership is no longer active.');
       }
@@ -804,6 +811,7 @@ export class AuthService {
       branchId: user.branchId,
       name: `${user.firstName} ${user.lastName}`,
       canAccessWebAdmin: user.canAccessWebAdmin,
+      isPlatformAdmin: Boolean(user.isPlatformAdmin),
       sid: sessionId,
       ...(workspaceContext
         ? {
@@ -876,6 +884,7 @@ export class AuthService {
       manager: user.manager,
       avatarUrl: user.avatarUrl,
       canAccessWebAdmin: user.canAccessWebAdmin,
+      isPlatformAdmin: Boolean(user.isPlatformAdmin),
       branch: user.branch
         ? {
             id: user.branch.id,

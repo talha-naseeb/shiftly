@@ -51,6 +51,7 @@ export interface UserSession {
     jobTitle: string;
     avatarUrl?: string;
     canAccessWebAdmin: boolean;
+    isPlatformAdmin?: boolean;
   };
   workspace?: AdminWorkspaceSummary;
   membership?: AdminMembershipSummary;

@@ -7,6 +7,7 @@ import {
   Users,
   Coins,
   ShieldAlert,
+  ShieldCheck,
   Layers,
   ChevronLeft,
   ChevronRight,
@@ -24,6 +25,7 @@ export type AdminTab =
   | 'employees'
   | 'payroll'
   | 'workspaces'
+  | 'platform'
   | 'logs';
 
 interface SidebarProps {
@@ -112,6 +114,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       labelAr: 'مساحات العمل و SSO',
       icon: Layers,
     },
+    ...(session.user.isPlatformAdmin
+      ? [
+          {
+            id: 'platform' as const,
+            labelEn: 'Platform Tenants',
+            labelAr: 'إدارة المنصة والعملاء',
+            icon: ShieldCheck,
+            badge: 'SAAS',
+          },
+        ]
+      : []),
     {
       id: 'logs',
       labelEn: 'Audit & Activity Logs',

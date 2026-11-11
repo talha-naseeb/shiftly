@@ -435,3 +435,59 @@ export async function upsertWorkspaceSsoGroupMappings(
     throw new ApiError(getWorkspaceApiError(error));
   }
 }
+
+export type PlatformWorkspaceStatus = 'ACTIVE' | 'SUSPENDED' | 'ARCHIVED';
+
+export interface PlatformWorkspaceRecord {
+  id: string;
+  type: 'PERSONAL' | 'BUSINESS';
+  name: string;
+  nameAr?: string | null;
+  slug: string;
+  country: string;
+  timezone: string;
+  currency: string;
+  planCode: AdminWorkspaceSummary['planCode'];
+  status: PlatformWorkspaceStatus;
+  createdAt: string;
+  owner: { id: string; email: string; fullName: string } | null;
+  entitlements: AdminWorkspaceEntitlements;
+  seats: WorkspaceSeatSummary;
+}
+
+export async function fetchPlatformWorkspaces(
+  search?: string,
+  status?: PlatformWorkspaceStatus | '',
+): Promise<PlatformWorkspaceRecord[]> {
+  try {
+    const params: Record<string, string> = {};
+    if (search?.trim()) params.search = search.trim();
+    if (status) params.status = status;
+    const { data } = await apiClient.get<PlatformWorkspaceRecord[]>('/platform/workspaces', {
+      params,
+    });
+    return data;
+  } catch (error) {
+    throw new ApiError(getWorkspaceApiError(error));
+  }
+}
+
+export async function updatePlatformWorkspace(
+  workspaceId: string,
+  payload: {
+    planCode?: AdminWorkspaceSummary['planCode'];
+    seatsPurchased?: number;
+    status?: PlatformWorkspaceStatus;
+  },
+) {
+  try {
+    const { data } = await apiClient.patch<{
+      workspace: AdminWorkspaceSummary & { status: PlatformWorkspaceStatus };
+      entitlements: AdminWorkspaceEntitlements;
+      seats: WorkspaceSeatSummary;
+    }>(`/platform/workspaces/${workspaceId}`, payload);
+    return data;
+  } catch (error) {
+    throw new ApiError(getWorkspaceApiError(error));
+  }
+}

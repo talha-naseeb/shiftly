@@ -12,6 +12,7 @@ describe('admin router helpers', () => {
     expect(tabFromPath('/leaves')).toBe('leaves');
     expect(tabFromPath('/payroll')).toBe('payroll');
     expect(tabFromPath('/workspaces')).toBe('workspaces');
+    expect(tabFromPath('/platform')).toBe('platform');
     expect(tabFromPath('/logs')).toBe('logs');
     expect(tabFromPath('/audit-logs')).toBe('logs');
   });
@@ -26,6 +27,7 @@ describe('admin router helpers', () => {
     expect(pathForTab('overview')).toBe('/dashboard');
     expect(pathForTab('employees')).toBe('/employees');
     expect(pathForTab('workspaces')).toBe('/workspaces');
+    expect(pathForTab('platform')).toBe('/platform');
     expect(pathForTab('logs')).toBe('/logs');
   });
 });

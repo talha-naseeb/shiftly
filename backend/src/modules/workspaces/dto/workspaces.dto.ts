@@ -6,6 +6,7 @@ import {
   SsoConnectionStatus,
   SsoProviderType,
   WorkspacePlanCode,
+  WorkspaceStatus,
   WorkspaceType,
 } from '@prisma/client';
 import {
@@ -265,4 +266,23 @@ export class UpsertSsoGroupMappingsDto {
   @ValidateNested({ each: true })
   @Type(() => SsoGroupMappingItemDto)
   mappings: SsoGroupMappingItemDto[];
+}
+
+export class PlatformUpdateWorkspaceDto {
+  @ApiPropertyOptional({ enum: WorkspacePlanCode })
+  @IsOptional()
+  @IsEnum(WorkspacePlanCode)
+  planCode?: WorkspacePlanCode;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  seatsPurchased?: number;
+
+  @ApiPropertyOptional({ enum: WorkspaceStatus })
+  @IsOptional()
+  @IsEnum(WorkspaceStatus)
+  status?: WorkspaceStatus;
 }

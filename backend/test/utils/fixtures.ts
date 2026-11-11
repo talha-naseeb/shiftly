@@ -27,6 +27,7 @@ export async function createUser(
     isActive: boolean;
     mustChangePassword: boolean;
     isRemoteAllowed: boolean;
+    isPlatformAdmin: boolean;
     branchId: string | null;
     managerId: string | null;
     isSaudi: boolean;
@@ -76,6 +77,7 @@ export async function createUser(
       managerId: overrides.managerId ?? null,
       isActive: overrides.isActive ?? true,
       isRemoteAllowed: overrides.isRemoteAllowed ?? false,
+      isPlatformAdmin: overrides.isPlatformAdmin ?? false,
       mustChangePassword: overrides.mustChangePassword ?? false,
       canAccessWebAdmin:
         overrides.role === 'HR_ADMIN' || overrides.role === 'SUPER_ADMIN',
