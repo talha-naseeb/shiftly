@@ -219,6 +219,9 @@ model User {
   uploadedDocuments   EmployeeDocument[]     @relation("DocumentUploader")
   memberships         Membership[]           @relation("UserMemberships")
   authIdentities      AuthIdentity[]         @relation("UserAuthIdentities")
+  shiftAssignments    ShiftAssignment[]      @relation("UserShiftAssignments")
+  onboardingTasks     OnboardingTask[]       @relation("UserOnboardingTasks")
+  completedTasks      OnboardingTask[]       @relation("TaskCompletedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -343,6 +346,8 @@ model AttendanceDay {
   lastCheckOutAt     DateTime?
   workingMinutes     Int              @default(0)
   breakMinutes       Int              @default(0)
+  lateMinutes        Int              @default(0)
+  overtimeMinutes    Int              @default(0)
   openExceptionCount Int              @default(0)
 
   events     AttendanceRecord[]
@@ -1078,6 +1083,9 @@ model Workspace {
   payrollRuns         PayrollRun[]
   reimbursementClaims ReimbursementClaim[]
   employeeDocuments   EmployeeDocument[]
+  shifts              Shift[]
+  shiftAssignments    ShiftAssignment[]
+  onboardingTasks     OnboardingTask[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1206,6 +1214,60 @@ model Subscription {
   currentPeriodEnd   DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+}
+
+model Shift {
+  id                       String     @id @default(uuid())
+  workspaceId              String?
+  workspace                Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                     String
+  startTime                String     @default("09:00")
+  endTime                  String     @default("17:00")
+  graceMinutes             Int        @default(15)
+  overtimeThresholdMinutes Int        @default(30)
+  isDefault                Boolean    @default(false)
+  assignments              ShiftAssignment[]
+  createdAt                DateTime   @default(now())
+  updatedAt                DateTime   @updatedAt
+
+  @@index([workspaceId, isDefault])
+}
+
+model ShiftAssignment {
+  id            String     @id @default(uuid())
+  workspaceId   String?
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User       @relation("UserShiftAssignments", fields: [userId], references: [id], onDelete: Cascade)
+  shiftId       String
+  shift         Shift      @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime   @default(now())
+  effectiveTo   DateTime?
+  createdAt     DateTime   @default(now())
+
+  @@index([userId, effectiveFrom])
+  @@index([workspaceId, userId])
+}
+
+model OnboardingTask {
+  id            String     @id @default(uuid())
+  workspaceId   String?
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User       @relation("UserOnboardingTasks", fields: [userId], references: [id], onDelete: Cascade)
+  flow          String     @default("ONBOARDING")
+  title         String
+  category      String     @default("HR")
+  status        String     @default("PENDING")
+  dueDate       DateTime?
+  completedAt   DateTime?
+  completedById String?
+  completedBy   User?      @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([userId, flow, status])
+  @@index([workspaceId, status])
 }
 
 

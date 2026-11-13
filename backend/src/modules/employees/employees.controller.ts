@@ -156,4 +156,38 @@ export class EmployeesController {
   ) {
     return this.employeesService.update(id, dto, actor);
   }
+
+  @Get(':id/checklist')
+  @ApiOperation({ summary: 'Get onboarding/offboarding checklist tasks for an employee' })
+  async getChecklist(
+    @Param('id') id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.employeesService.getChecklist(id, actor);
+  }
+
+  @Post(':id/checklist')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Add an onboarding/offboarding checklist task' })
+  async addChecklistTask(
+    @Param('id') id: string,
+    @Body() body: { flow?: 'ONBOARDING' | 'OFFBOARDING'; title: string; category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE' },
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.employeesService.addChecklistTask(id, body, actor);
+  }
+
+  @Patch(':id/checklist/:taskId')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Mark a checklist task as PENDING or DONE' })
+  async toggleChecklistTask(
+    @Param('id') id: string,
+    @Param('taskId') taskId: string,
+    @Body() body: { status: 'PENDING' | 'DONE' },
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.employeesService.toggleChecklistTask(id, taskId, body.status, actor);
+  }
 }

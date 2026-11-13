@@ -152,4 +152,47 @@ export class PayrollController {
     );
     res.send(csvContent);
   }
+
+  @Post('eosb/calculate')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Calculate KSA or UAE End-of-Service Benefit (EOSB)' })
+  calculateEosb(
+    @Body()
+    body: {
+      country: 'SA' | 'AE';
+      terminationType: 'RESIGNATION' | 'TERMINATION';
+      basicSalary: number;
+      totalMonthlyWage: number;
+      yearsOfService: number;
+    },
+  ) {
+    return this.payrollService.calculateEosbFromInput(body);
+  }
+
+  @Get('eosb/:userId')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Estimate KSA or UAE EOSB for an employee' })
+  getEmployeeEosb(
+    @Param('userId') userId: string,
+    @Query('country') country?: 'SA' | 'AE',
+    @Query('terminationType') terminationType?: 'RESIGNATION' | 'TERMINATION',
+    @Query('years') years?: string,
+  ) {
+    return this.payrollService.calculateEosbForEmployee(
+      userId,
+      country === 'AE' ? 'AE' : 'SA',
+      terminationType === 'RESIGNATION' ? 'RESIGNATION' : 'TERMINATION',
+      years !== undefined ? Number(years) : undefined,
+    );
+  }
+
+  @Get('runs/:id/anomalies')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Audit a payroll run for pay variance, missing punches, and compliance flags' })
+  auditRunAnomalies(@Param('id') id: string) {
+    return this.payrollService.auditRunAnomalies(id);
+  }
 }

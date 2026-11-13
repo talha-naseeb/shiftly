@@ -249,10 +249,45 @@ export class EmployeesService {
     return { items, total, page, pageSize };
   }
 
+  private async assertWorkspaceSeatAvailable(workspaceId?: string) {
+    if (!workspaceId || !(this.prisma as any).workspace?.findUnique) return;
+    const ws = await (this.prisma as any).workspace.findUnique({
+      where: { id: workspaceId },
+      include: { subscription: true },
+    });
+    if (!ws) return;
+    if (ws.type === 'PERSONAL') {
+      throw new ForbiddenException({
+        code: 'PLAN_SEAT_LIMIT',
+        message: 'Personal workspaces cannot add team members. Convert to a Business workspace first.',
+      });
+    }
+    const subStatus = ws.subscription?.status ?? 'ACTIVE';
+    if (subStatus !== 'ACTIVE' && subStatus !== 'TRIALING') {
+      throw new ForbiddenException({
+        code: 'SUBSCRIPTION_INACTIVE',
+        message: 'Workspace subscription is not active.',
+      });
+    }
+    const seatLimit = ws.subscription?.seatsPurchased;
+    if (typeof seatLimit === 'number' && seatLimit > 0) {
+      const usedSeats = await (this.prisma as any).membership.count({
+        where: { workspaceId, status: 'ACTIVE' },
+      });
+      if (usedSeats >= seatLimit) {
+        throw new ForbiddenException({
+          code: 'PLAN_SEAT_LIMIT',
+          message: `Workspace seat limit (${seatLimit}) reached. Upgrade seats to add more employees.`,
+        });
+      }
+    }
+  }
+
   async create(dto: CreateEmployeeDto, actor: AuthenticatedUser) {
     if (dto.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only a Super Admin can create another Super Admin.');
     }
+    await this.assertWorkspaceSeatAvailable(actor.workspaceId);
 
     const existing = await this.prisma.user.findFirst({
       where: {
@@ -366,6 +401,15 @@ export class EmployeesService {
           },
         });
       }
+      if ((tx as any).onboardingTask?.createMany) {
+        await (tx as any).onboardingTask.createMany({
+          data: [
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Upload National ID / Iqama & Passport', category: 'DOCS' },
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Verify Bank IBAN for WPS Payroll', category: 'FINANCE' },
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Provision Work Email & Device Access', category: 'IT' },
+          ],
+        });
+      }
       await this.audit.record(
         {
           ...(actor.workspaceId ? { workspaceId: actor.workspaceId } : {}),
@@ -473,6 +517,15 @@ export class EmployeesService {
         },
       });
       await tx.user.update({ where: { id }, data: { isActive: false } });
+      if ((tx as any).onboardingTask?.createMany) {
+        await (tx as any).onboardingTask.createMany({
+          data: [
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Revoke IT & Building Access', category: 'IT' },
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Calculate Final Settlement & EOSB', category: 'FINANCE' },
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Issue Experience & Clearance Letter', category: 'HR' },
+          ],
+        });
+      }
       await this.audit.record(
         {
           actorUserId: actor.id,
@@ -505,6 +558,7 @@ export class EmployeesService {
    */
   async reactivate(id: string, reason: string, actor: AuthenticatedUser) {
     await this.ensureEmployeeExists(id);
+    await this.assertWorkspaceSeatAvailable(actor.workspaceId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id }, data: { isActive: true } });
@@ -597,5 +651,59 @@ export class EmployeesService {
     }
 
     return { temporaryPassword, emailNotificationDispatched: true };
+  }
+
+  async getChecklist(userId: string, actor: AuthenticatedUser) {
+    await this.ensureEmployeeExists(userId);
+    const isHr = actor.role === 'HR_ADMIN' || actor.role === 'SUPER_ADMIN';
+    if (!isHr && actor.id !== userId) {
+      throw new ForbiddenException('You can only view your own checklist.');
+    }
+    return this.prisma.onboardingTask.findMany({
+      where: {
+        userId,
+        ...(actor.workspaceId ? { workspaceId: actor.workspaceId } : {}),
+      },
+      orderBy: [{ flow: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  async addChecklistTask(
+    userId: string,
+    dto: { flow?: 'ONBOARDING' | 'OFFBOARDING'; title: string; category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE' },
+    actor: AuthenticatedUser,
+  ) {
+    await this.ensureEmployeeExists(userId);
+    return this.prisma.onboardingTask.create({
+      data: {
+        workspaceId: actor.workspaceId ?? null,
+        userId,
+        flow: dto.flow ?? 'ONBOARDING',
+        title: dto.title.trim(),
+        category: dto.category ?? 'HR',
+      },
+    });
+  }
+
+  async toggleChecklistTask(
+    userId: string,
+    taskId: string,
+    status: 'PENDING' | 'DONE',
+    actor: AuthenticatedUser,
+  ) {
+    const task = await this.prisma.onboardingTask.findFirst({
+      where: { id: taskId, userId },
+    });
+    if (!task) {
+      throw new NotFoundException('Checklist task not found.');
+    }
+    return this.prisma.onboardingTask.update({
+      where: { id: taskId },
+      data: {
+        status,
+        completedAt: status === 'DONE' ? new Date() : null,
+        completedById: status === 'DONE' ? actor.id : null,
+      },
+    });
   }
 }

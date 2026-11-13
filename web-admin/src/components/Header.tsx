@@ -10,9 +10,11 @@ import {
   Menu,
   ChevronDown,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import { AdminTab } from './Sidebar';
 import { UserSession } from '../api/client';
+import { CopilotModal } from './CopilotModal';
 
 interface HeaderProps {
   currentTab: AdminTab;
@@ -62,6 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
   const [ksaTime, setKsaTime] = useState(() => formatRiyadhTime(isArabic));
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -133,6 +136,17 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Right: KSA Time Zone, Bilingual, Dark Mode, Notifications, Profile */}
       <div className="flex items-center gap-1.5 sm:gap-2.5">
+        {/* 0. AI Copilot */}
+        <button
+          type="button"
+          onClick={() => setCopilotOpen(true)}
+          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-macq-orange/10 hover:bg-macq-orange/20 text-macq-orange transition-colors"
+          title="MacqHR AI Copilot"
+        >
+          <Sparkles size={14} />
+          <span className="hidden md:inline">{isArabic ? 'المساعد' : 'Copilot'}</span>
+        </button>
+
         {/* 1. KSA Time Zone */}
         <div
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-xs font-semibold"
@@ -279,6 +293,7 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
+      <CopilotModal open={copilotOpen} onClose={() => setCopilotOpen(false)} isArabic={isArabic} />
     </header>
   );
 };

@@ -2,7 +2,7 @@
 
 > **Status**: Product Phases 1–13 implemented and approved through Gate G8 ([phase-13.md](docs/qa/gates/phase-13.md)). Phase 14 (Platform Super Admin Control Plane separation) is implemented and automated-verified on `development`; Gate G9 manual sign-off pending.
 > **Product strategy**: Single-company v1 (Phases 6–12) + Multi-Tenant B2B SaaS Workspaces (Phase 13) + Platform Super Admin Control Plane (Phase 14) on `development`.
-> **Verification**: 65 mobile tests; 149 backend unit tests in 19 suites plus `nest build`; 92 isolated-database API tests in 12 suites; 29 admin Vitest tests in 7 suites; admin production build passing (`npm run verify:all` green on 2026-11-14).
+> **Verification**: 65 mobile tests; 158 backend unit tests in 22 suites plus `nest build`; 93 isolated-database API tests in 13 suites; 31 admin Vitest tests in 8 suites; admin production build passing (`npm run verify:all` green on 2026-11-14).
 > **Release status**: Phases 1–13 gated through G8. Phase 14 complete on `development`, awaiting Talha's Gate G9 sign-off in `docs/qa/gates/phase-14.md` before push/merge to `main`.
 > **Approver**: Talha. Every delivery phase requires a SHA-bound manual gate.
 > **Forward plan**: [docs/prd/README.md](docs/prd/README.md) · **Tests**: [docs/prd/test-plan.md](docs/prd/test-plan.md) · **Review**: [docs/prd/document-review.md](docs/prd/document-review.md)
@@ -62,6 +62,7 @@ The detailed modules, rules, risks, and decisions are in the [PRD](docs/prd/READ
 | **12** | Allowances, claims & document vault | M11 | Receipt-backed reimbursement claims (Medical, Insurance, Petrol, Wi-Fi) with policy limits & payroll integration; two-stage approval (with direct-to-HR privacy option for Medical/Insurance); employee profile Document Vault (ID/Iqama/CNIC, Passport, Insurance Card, Contracts with expiry alerts) | G7 | `[x]` Approved at G7 (`58b5ec5`) |
 | **13** | Multi-tenant SaaS workspaces | Account model D1–D5 | Upgrade single-company MacqHR into multi-tenant B2B SaaS (`Workspace`, `Membership`, per-tenant SSO, seat limits & invites) | G8 | `[x]` Approved at G8 (`2919544`) |
 | **14** | Platform Super Admin control plane | Platform admin separation | Separate platform-level workspace/tenant management (`PlatformWorkspacesView`, `PlatformAdminGuard`, `/api/platform/workspaces`) from client workspaces | G9 | `[/]` Implemented & `verify:all` green on `development`; Gate G9 manual sign-off pending |
+| **15** | ZenHR+ Enterprise & AI Copilot | Stage A+B+C roadmap | Prod Swagger lock, seat-limit enforcement on hire/reactivate, Shifts & OT, KSA+UAE EOSB/GOSI/GPSSA, Onboarding/Offboarding checklists, Payroll Anomaly Guard, AI HR Copilot & Web Admin UI | G10 | `[/]` Implemented & `verify:all` green on `development`; Gate G10 manual sign-off pending |
 
 ---
 

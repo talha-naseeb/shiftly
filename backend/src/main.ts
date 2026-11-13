@@ -27,35 +27,41 @@ async function bootstrap() {
     credentials: false,
   });
 
-  // Setup Swagger OpenAPI interactive documentation
-  const config = new DocumentBuilder()
-    .setTitle('Shiftly Enterprise API')
-    .setDescription(
-      'Shiftly Backend REST Services: 4-Tier RBAC, 6-Layer Anti-Spoofing Attendance, Saudi Labor Law Leaves, and GOSI Payroll.',
-    )
-    .setVersion('1.0.0')
-    .addBearerAuth(
-      {
-        type: 'http',
-        scheme: 'bearer',
-        bearerFormat: 'JWT',
-        name: 'Authorization',
-        description: 'Enter JWT bearer token',
-        in: 'header',
-      },
-      'bearer',
-    )
-    .build();
+  // Setup Swagger OpenAPI interactive documentation (disabled in production unless explicitly enabled)
+  const swaggerEnabled =
+    environment !== 'production' || process.env.SWAGGER_ENABLED === 'true';
+  if (swaggerEnabled) {
+    const config = new DocumentBuilder()
+      .setTitle('Shiftly Enterprise API')
+      .setDescription(
+        'Shiftly Backend REST Services: 4-Tier RBAC, 6-Layer Anti-Spoofing Attendance, Saudi Labor Law Leaves, and GOSI Payroll.',
+      )
+      .setVersion('1.0.0')
+      .addBearerAuth(
+        {
+          type: 'http',
+          scheme: 'bearer',
+          bearerFormat: 'JWT',
+          name: 'Authorization',
+          description: 'Enter JWT bearer token',
+          in: 'header',
+        },
+        'bearer',
+      )
+      .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document, {
-    customSiteTitle: 'Mac-HR API Documentation',
-  });
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api/docs', app, document, {
+      customSiteTitle: 'Mac-HR API Documentation',
+    });
+  }
 
   const port = configService.get<number>('port') || 4000;
   await app.listen(port, '0.0.0.0');
   logger.log(`🚀 Mac-HR Backend running at http://0.0.0.0:${port}/api (and http://localhost:${port}/api)`);
-  logger.log(`📖 Swagger OpenAPI docs available at http://localhost:${port}/api/docs`);
+  if (swaggerEnabled) {
+    logger.log(`📖 Swagger OpenAPI docs available at http://localhost:${port}/api/docs`);
+  }
 }
 
 bootstrap();

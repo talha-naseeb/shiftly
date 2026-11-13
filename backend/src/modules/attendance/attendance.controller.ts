@@ -155,4 +155,40 @@ export class AttendanceController {
   async getAllAttendance(@Query('limit') limit?: number) {
     return this.attendanceService.getAllRecords(limit ? Number(limit) : 100);
   }
+
+  @Get('shifts')
+  @ApiOperation({ summary: 'List shifts for the current workspace' })
+  async listShifts(@CurrentUser() user: AuthenticatedUser) {
+    return this.attendanceService.listShifts(user.workspaceId);
+  }
+
+  @Post('shifts')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Create a shift rule' })
+  async createShift(
+    @Body()
+    body: {
+      name: string;
+      startTime?: string;
+      endTime?: string;
+      graceMinutes?: number;
+      overtimeThresholdMinutes?: number;
+      isDefault?: boolean;
+    },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attendanceService.createShift(body, user.workspaceId);
+  }
+
+  @Post('shifts/assign')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Assign a shift to an employee' })
+  async assignShift(
+    @Body() body: { userId: string; shiftId: string; effectiveFrom?: string },
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.attendanceService.assignShift(body, user.workspaceId);
+  }
 }

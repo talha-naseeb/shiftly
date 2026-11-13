@@ -29,6 +29,12 @@ import {
   toggleIntegrationProvider,
   verifyAdminDocument,
 } from '../api/client';
+import {
+  auditPayrollAnomalies,
+  calculateEosb,
+  EosbResult,
+  PayrollAnomalyReport,
+} from '../api/copilotApi';
 
 interface PayrollViewProps {
   onExportWps: (month?: string) => void;
@@ -54,6 +60,13 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [documents, setDocuments] = useState<AdminDocumentRecord[]>([]);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [anomalyReport, setAnomalyReport] = useState<PayrollAnomalyReport | null>(null);
+  const [eosbCountry, setEosbCountry] = useState<'SA' | 'AE'>('SA');
+  const [eosbTermType, setEosbTermType] = useState<'TERMINATION' | 'RESIGNATION'>('TERMINATION');
+  const [eosbBasic, setEosbBasic] = useState('8000');
+  const [eosbTotal, setEosbTotal] = useState('10000');
+  const [eosbYears, setEosbYears] = useState('5');
+  const [eosbResult, setEosbResult] = useState<EosbResult | null>(null);
 
   const loadPhase11Data = async () => {
     try {
@@ -768,6 +781,125 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </table>
           </div>
         )}
+      </div>
+
+      {/* Phase 15: Payroll Anomaly Guard & KSA/UAE EOSB Calculator */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+              {isArabic ? 'فحص شذوذ مسير الرواتب' : 'Payroll Anomaly Guard'}
+            </h3>
+            <button
+              type="button"
+              disabled={!activeRun || busyAction}
+              onClick={async () => {
+                if (!activeRun) return;
+                setBusyAction(true);
+                try {
+                  setAnomalyReport(await auditPayrollAnomalies(activeRun.id));
+                } finally {
+                  setBusyAction(false);
+                }
+              }}
+              className="px-3 py-1.5 rounded-lg bg-macq-orange text-white text-xs font-bold disabled:opacity-40"
+            >
+              {isArabic ? 'تدقيق المسير' : 'Run Anomaly Audit'}
+            </button>
+          </div>
+          {!activeRun && (
+            <p className="text-xs text-slate-500">
+              {isArabic ? 'قم بإعداد مسير رواتب أولاً لتشغيل التدقيق.' : 'Prepare a payroll run for this period to audit anomalies.'}
+            </p>
+          )}
+          {anomalyReport && (
+            <div className="space-y-2 text-xs">
+              <p className="font-semibold text-slate-700 dark:text-slate-300">
+                {anomalyReport.anomalyCount === 0
+                  ? 'No anomalies detected — safe to lock.'
+                  : `${anomalyReport.anomalyCount} flag(s) found for ${anomalyReport.period}:`}
+              </p>
+              {anomalyReport.anomalies.map((a, idx) => (
+                <div key={idx} className="rounded-lg p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                  <span className="font-bold">[{a.severity}] {a.employeeName || a.code}: </span>
+                  <span>{a.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-3">
+          <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            {isArabic ? 'حاسبة مكافأة نهاية الخدمة (السعودية / الإمارات)' : 'KSA & UAE EOSB Calculator'}
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+            <select
+              value={eosbCountry}
+              onChange={(e) => setEosbCountry(e.target.value as 'SA' | 'AE')}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5"
+            >
+              <option value="SA">KSA (SAR)</option>
+              <option value="AE">UAE (AED)</option>
+            </select>
+            <select
+              value={eosbTermType}
+              onChange={(e) => setEosbTermType(e.target.value as 'TERMINATION' | 'RESIGNATION')}
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5"
+            >
+              <option value="TERMINATION">Termination</option>
+              <option value="RESIGNATION">Resignation</option>
+            </select>
+            <input
+              type="number"
+              value={eosbBasic}
+              onChange={(e) => setEosbBasic(e.target.value)}
+              placeholder="Basic"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5"
+            />
+            <input
+              type="number"
+              value={eosbTotal}
+              onChange={(e) => setEosbTotal(e.target.value)}
+              placeholder="Total Wage"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5"
+            />
+            <input
+              type="number"
+              value={eosbYears}
+              onChange={(e) => setEosbYears(e.target.value)}
+              placeholder="Years"
+              className="rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2 py-1.5"
+            />
+          </div>
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={async () => {
+                setEosbResult(
+                  await calculateEosb({
+                    country: eosbCountry,
+                    terminationType: eosbTermType,
+                    basicSalary: Number(eosbBasic) || 0,
+                    totalMonthlyWage: Number(eosbTotal) || 0,
+                    yearsOfService: Number(eosbYears) || 0,
+                  }),
+                );
+              }}
+              className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold"
+            >
+              {isArabic ? 'احسب المكافأة' : 'Calculate EOSB'}
+            </button>
+            {eosbResult && (
+              <div className="text-right">
+                <span className="text-xs text-slate-500 mr-2">Payable:</span>
+                <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                  {eosbResult.payableAward.toLocaleString()} {eosbResult.currency}
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
       </div>
     </div>
   );

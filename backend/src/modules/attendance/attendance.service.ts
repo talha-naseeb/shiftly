@@ -23,6 +23,10 @@ import {
 } from './dto/exception-review.dto';
 import { isWithinGeofence } from '../../common/utils/haversine.util';
 import {
+  calculateShiftLateMinutes,
+  calculateShiftOvertimeMinutes,
+} from '../../common/utils/shift.util';
+import {
   getLocalDateIso,
   resolveUserTimezone,
   formatLocalClockTime,
@@ -332,6 +336,11 @@ export class AttendanceService {
 
       if (dto.type === PunchType.CHECK_IN && !todayDay.firstCheckInAt) {
         updateData.firstCheckInAt = now;
+        const shift = await this.resolveActiveShift(userId, (user as any).workspaceId);
+        if (shift) {
+          const tz = resolveUserTimezone(user);
+          updateData.lateMinutes = calculateShiftLateMinutes(now, tz, shift);
+        }
       }
 
       // Handle break elapsed time on BREAK_END
@@ -363,6 +372,11 @@ export class AttendanceService {
         );
         const finalBreakMin = (todayDay.breakMinutes || 0) + additionalBreakMinutes;
         updateData.workingMinutes = Math.max(0, totalElapsedMin - finalBreakMin);
+        const shift = await this.resolveActiveShift(userId, (user as any).workspaceId);
+        if (shift) {
+          const tz = resolveUserTimezone(user);
+          updateData.overtimeMinutes = calculateShiftOvertimeMinutes(now, tz, shift);
+        }
         updateData.status =
           todayDay.openExceptionCount > 0 || isGeofenceException ? 'FLAGGED' : 'VERIFIED';
       }
@@ -786,5 +800,79 @@ export class AttendanceService {
       },
     });
     return records;
+  }
+
+  private async resolveActiveShift(userId: string, workspaceId?: string | null) {
+    if (!(this.prisma as any).shiftAssignment?.findFirst) return null;
+    const now = new Date();
+    const assignment = await (this.prisma as any).shiftAssignment.findFirst({
+      where: {
+        userId,
+        effectiveFrom: { lte: now },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+      },
+      include: { shift: true },
+      orderBy: { effectiveFrom: 'desc' },
+    });
+    if (assignment?.shift) return assignment.shift;
+    if (!(this.prisma as any).shift?.findFirst) return null;
+    return (this.prisma as any).shift.findFirst({
+      where: { ...(workspaceId ? { workspaceId } : {}), isDefault: true },
+    });
+  }
+
+  async listShifts(workspaceId?: string) {
+    return this.prisma.shift.findMany({
+      where: workspaceId ? { workspaceId } : {},
+      include: { _count: { select: { assignments: true } } },
+      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+    });
+  }
+
+  async createShift(
+    dto: {
+      name: string;
+      startTime?: string;
+      endTime?: string;
+      graceMinutes?: number;
+      overtimeThresholdMinutes?: number;
+      isDefault?: boolean;
+    },
+    workspaceId?: string,
+  ) {
+    if (dto.isDefault && workspaceId) {
+      await this.prisma.shift.updateMany({
+        where: { workspaceId, isDefault: true },
+        data: { isDefault: false },
+      });
+    }
+    return this.prisma.shift.create({
+      data: {
+        workspaceId: workspaceId ?? null,
+        name: dto.name.trim(),
+        startTime: dto.startTime ?? '09:00',
+        endTime: dto.endTime ?? '17:00',
+        graceMinutes: dto.graceMinutes ?? 15,
+        overtimeThresholdMinutes: dto.overtimeThresholdMinutes ?? 30,
+        isDefault: dto.isDefault ?? false,
+      },
+    });
+  }
+
+  async assignShift(
+    dto: { userId: string; shiftId: string; effectiveFrom?: string },
+    workspaceId?: string,
+  ) {
+    const shift = await this.prisma.shift.findUnique({ where: { id: dto.shiftId } });
+    if (!shift) throw new NotFoundException('Shift not found.');
+    return this.prisma.shiftAssignment.create({
+      data: {
+        workspaceId: workspaceId ?? null,
+        userId: dto.userId,
+        shiftId: dto.shiftId,
+        effectiveFrom: dto.effectiveFrom ? new Date(dto.effectiveFrom) : new Date(),
+      },
+      include: { shift: true },
+    });
   }
 }

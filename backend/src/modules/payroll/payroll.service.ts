@@ -19,6 +19,11 @@ import {
   WpsValidationError,
 } from '../../common/utils/gosi.util';
 import { calculateWorkingDays } from '../../common/utils/leave-calculator.util';
+import {
+  calculateEosb,
+  StatutoryCountry,
+  TerminationType,
+} from '../../common/utils/statutory.util';
 
 @Injectable()
 export class PayrollService {
@@ -1067,5 +1072,169 @@ export class PayrollService {
     });
 
     return csvContent;
+  }
+
+  calculateEosbFromInput(dto: {
+    country: StatutoryCountry;
+    terminationType: TerminationType;
+    basicSalary: number;
+    totalMonthlyWage: number;
+    yearsOfService: number;
+  }) {
+    return calculateEosb(dto);
+  }
+
+  async calculateEosbForEmployee(
+    userId: string,
+    country: StatutoryCountry = 'SA',
+    terminationType: TerminationType = 'TERMINATION',
+    yearsOverride?: number,
+  ) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        fullName: true,
+        basicSalarySar: true,
+        housingAllowanceSar: true,
+        transportAllowanceSar: true,
+        createdAt: true,
+      },
+    });
+    if (!user) throw new NotFoundException('Employee not found.');
+
+    const years =
+      yearsOverride !== undefined
+        ? yearsOverride
+        : Math.max(0.1, (Date.now() - user.createdAt.getTime()) / (365.25 * 86_400_000));
+    const totalMonthlyWage =
+      user.basicSalarySar + user.housingAllowanceSar + user.transportAllowanceSar;
+
+    return {
+      employeeId: user.id,
+      fullName: user.fullName,
+      ...calculateEosb({
+        country,
+        terminationType,
+        basicSalary: user.basicSalarySar,
+        totalMonthlyWage,
+        yearsOfService: years,
+      }),
+    };
+  }
+
+  async auditRunAnomalies(runId: string) {
+    const run = await this.prisma.payrollRun.findUnique({
+      where: { id: runId },
+      include: {
+        payslips: {
+          include: { user: { select: { id: true, fullName: true, employeeId: true } } },
+        },
+      },
+    });
+    if (!run) throw new NotFoundException('Payroll run not found.');
+
+    const { startDate, endDate, startIso, endIso } = this.getPeriodBounds(run.period);
+    const userIds = run.payslips.map((p) => p.userId);
+
+    const anomalies: Array<{
+      severity: 'HIGH' | 'MEDIUM' | 'LOW';
+      code: string;
+      userId?: string;
+      employeeName?: string;
+      message: string;
+    }> = [];
+
+    if (userIds.length > 0) {
+      const [prevSlips, incompleteDays, expiringDocs, pendingClaims] = await Promise.all([
+        this.prisma.payslip.findMany({
+          where: { userId: { in: userIds }, period: { lt: run.period } },
+          orderBy: { period: 'desc' },
+        }),
+        this.prisma.attendanceDay.findMany({
+          where: {
+            userId: { in: userIds },
+            dateIso: { gte: startIso, lte: endIso },
+            status: 'INCOMPLETE',
+          },
+          include: { user: { select: { fullName: true } } },
+        }),
+        this.prisma.employeeDocument.findMany({
+          where: {
+            userId: { in: userIds },
+            expiryDateIso: { lte: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) },
+          },
+          include: { user: { select: { fullName: true } } },
+        }),
+        this.prisma.reimbursementClaim.findMany({
+          where: {
+            userId: { in: userIds },
+            status: { in: ['PENDING_MANAGER', 'PENDING_HR'] },
+            createdAt: { gte: startDate, lte: endDate },
+          },
+          include: { user: { select: { fullName: true } } },
+        }),
+      ]);
+
+      const latestPrevByUser = new Map<string, number>();
+      for (const s of prevSlips) {
+        if (!latestPrevByUser.has(s.userId)) {
+          latestPrevByUser.set(s.userId, s.netSalaryHalalas);
+        }
+      }
+
+      for (const slip of run.payslips) {
+        const prevNet = latestPrevByUser.get(slip.userId);
+        if (prevNet && prevNet > 0) {
+          const pctDiff = Math.abs(slip.netSalaryHalalas - prevNet) / prevNet;
+          if (pctDiff > 0.15) {
+            anomalies.push({
+              severity: 'HIGH',
+              code: 'NET_PAY_VARIANCE_GT_15PCT',
+              userId: slip.userId,
+              employeeName: slip.user.fullName,
+              message: `Net pay changed by ${(pctDiff * 100).toFixed(1)}% vs previous payslip.`,
+            });
+          }
+        }
+      }
+
+      for (const d of incompleteDays) {
+        anomalies.push({
+          severity: 'MEDIUM',
+          code: 'INCOMPLETE_ATTENDANCE',
+          userId: d.userId,
+          employeeName: d.user.fullName,
+          message: `Incomplete attendance on ${d.dateIso} (missing check-out).`,
+        });
+      }
+
+      for (const doc of expiringDocs) {
+        anomalies.push({
+          severity: 'LOW',
+          code: 'EXPIRING_DOCUMENT_30D',
+          userId: doc.userId,
+          employeeName: doc.user.fullName,
+          message: `${doc.documentType} "${doc.title}" expires on ${doc.expiryDateIso ?? 'N/A'}.`,
+        });
+      }
+
+      for (const c of pendingClaims) {
+        anomalies.push({
+          severity: 'MEDIUM',
+          code: 'PENDING_CLAIM',
+          userId: c.userId,
+          employeeName: c.user.fullName,
+          message: `Pending ${c.category} claim (${(c.amountHalalas / 100).toFixed(2)} SAR) not yet finalized.`,
+        });
+      }
+    }
+
+    return {
+      runId: run.id,
+      period: run.period,
+      anomalyCount: anomalies.length,
+      anomalies,
+    };
   }
 }
