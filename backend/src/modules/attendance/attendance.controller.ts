@@ -8,6 +8,17 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+} from 'class-validator';
 import { AttendanceService } from './attendance.service';
 import { PunchAttendanceDto, SyncOfflinePunchesDto } from './dto/attendance.dto';
 import {
@@ -18,6 +29,51 @@ import { ReviewExceptionDto } from './dto/exception-review.dto';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
+
+class CreateShiftDto {
+  @IsString()
+  @MinLength(2)
+  @MaxLength(80)
+  name!: string;
+
+  @IsOptional()
+  @Matches(/^\d{2}:\d{2}$/)
+  startTime?: string;
+
+  @IsOptional()
+  @Matches(/^\d{2}:\d{2}$/)
+  endTime?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(180)
+  graceMinutes?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(240)
+  overtimeThresholdMinutes?: number;
+
+  @IsOptional()
+  @IsBoolean()
+  isDefault?: boolean;
+}
+
+class AssignShiftDto {
+  @IsString()
+  @MinLength(1)
+  userId!: string;
+
+  @IsString()
+  @MinLength(1)
+  shiftId!: string;
+
+  @IsOptional()
+  @IsString()
+  effectiveFrom?: string;
+}
 
 @ApiTags('Attendance & Anti-Spoofing')
 @Controller('attendance')
@@ -167,15 +223,7 @@ export class AttendanceController {
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Create a shift rule' })
   async createShift(
-    @Body()
-    body: {
-      name: string;
-      startTime?: string;
-      endTime?: string;
-      graceMinutes?: number;
-      overtimeThresholdMinutes?: number;
-      isDefault?: boolean;
-    },
+    @Body() body: CreateShiftDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.attendanceService.createShift(body, user.workspaceId);
@@ -186,7 +234,7 @@ export class AttendanceController {
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Assign a shift to an employee' })
   async assignShift(
-    @Body() body: { userId: string; shiftId: string; effectiveFrom?: string },
+    @Body() body: AssignShiftDto,
     @CurrentUser() user: AuthenticatedUser,
   ) {
     return this.attendanceService.assignShift(body, user.workspaceId);

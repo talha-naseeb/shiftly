@@ -23,6 +23,7 @@ import {
   AttendanceExceptionItem,
   RemoteWorkRequestItem,
 } from '../api/client';
+import { createShift, listShifts, ShiftItem } from '../api/copilotApi';
 
 interface AttendanceViewProps {
   selectedPunch: LivePunchLog | null;
@@ -39,9 +40,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   isArabic,
   attendance,
 }) => {
-  const [activeTab, setActiveTab] = useState<'PUNCHES' | 'EXCEPTIONS' | 'REMOTE_REQUESTS'>('PUNCHES');
+  const [activeTab, setActiveTab] = useState<'PUNCHES' | 'EXCEPTIONS' | 'REMOTE_REQUESTS' | 'SHIFTS'>('PUNCHES');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'VERIFIED' | 'FLAGGED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
+  const [shifts, setShifts] = useState<ShiftItem[]>([]);
+  const [shiftName, setShiftName] = useState('');
+  const [shiftStart, setShiftStart] = useState('09:00');
+  const [shiftEnd, setShiftEnd] = useState('17:00');
 
   // Phase 8: Exceptions & Remote Requests State
   const [exceptions, setExceptions] = useState<AttendanceExceptionItem[]>([]);
@@ -185,6 +190,26 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               {remoteRequests.filter((r) => r.status === 'PENDING').length}
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('SHIFTS');
+            void listShifts()
+              .then(setShifts)
+              .catch((err: any) =>
+                setFeedbackMsg({ text: err?.message || 'Failed to load shifts.', type: 'error' }),
+              );
+          }}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+            activeTab === 'SHIFTS'
+              ? 'bg-macq-navy text-white shadow-sm'
+              : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300'
+          }`}
+        >
+          <Clock size={14} />
+          <span>{isArabic ? 'الورديات' : 'Shifts'}</span>
         </button>
       </div>
 
@@ -739,6 +764,67 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 {isArabic ? 'إغلاق التقرير' : 'Close Audit Record'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'SHIFTS' && (
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-4">
+          <div className="flex flex-wrap items-end gap-2">
+            <input
+              type="text"
+              value={shiftName}
+              onChange={(e) => setShiftName(e.target.value)}
+              placeholder={isArabic ? 'اسم الوردية' : 'Shift name (e.g. Morning Core)'}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs"
+            />
+            <input
+              type="time"
+              value={shiftStart}
+              onChange={(e) => setShiftStart(e.target.value)}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs"
+            />
+            <input
+              type="time"
+              value={shiftEnd}
+              onChange={(e) => setShiftEnd(e.target.value)}
+              className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!shiftName.trim()) return;
+                try {
+                  await createShift({
+                    name: shiftName.trim(),
+                    startTime: shiftStart,
+                    endTime: shiftEnd,
+                    graceMinutes: 15,
+                    overtimeThresholdMinutes: 30,
+                  });
+                  setShiftName('');
+                  setShifts(await listShifts());
+                  setFeedbackMsg({ text: 'Shift created.', type: 'success' });
+                } catch (err: any) {
+                  setFeedbackMsg({ text: err?.message || 'Failed to create shift.', type: 'error' });
+                }
+              }}
+              className="px-4 py-1.5 rounded-xl bg-macq-orange text-white text-xs font-bold"
+            >
+              {isArabic ? 'إضافة وردية' : 'Create Shift'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {shifts.map((s) => (
+              <div key={s.id} className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-xs space-y-1">
+                <div className="font-bold text-slate-900 dark:text-white flex justify-between">
+                  <span>{s.name}</span>
+                  {s.isDefault && <span className="text-macq-orange">Default</span>}
+                </div>
+                <div className="text-slate-500">{s.startTime} – {s.endTime}</div>
+                <div className="text-slate-400">Grace: {s.graceMinutes}m · OT: {s.overtimeThresholdMinutes}m</div>
+              </div>
+            ))}
           </div>
         </div>
       )}

@@ -168,5 +168,24 @@ describe('Phase 15: Enterprise Hardening, Shifts, EOSB, Checklists, Anomaly Guar
       .send({ question: 'How many pending approvals do I have?' })
       .expect(201);
     expect(copilotRes.body.intent).toBe('PENDING_APPROVALS');
+
+    // 7. DTO validation rejects malformed Shift & EOSB payloads with 400
+    await request(app.getHttpServer())
+      .post('/api/attendance/shifts')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: '', startTime: 'bad-time' })
+      .expect(400);
+
+    await request(app.getHttpServer())
+      .post('/api/payroll/eosb/calculate')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        country: 'US',
+        terminationType: 'TERMINATION',
+        basicSalary: -100,
+        totalMonthlyWage: 1000,
+        yearsOfService: 1,
+      })
+      .expect(400);
   });
 });

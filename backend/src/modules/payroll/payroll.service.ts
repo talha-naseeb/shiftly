@@ -1150,6 +1150,9 @@ export class PayrollService {
         this.prisma.payslip.findMany({
           where: { userId: { in: userIds }, period: { lt: run.period } },
           orderBy: { period: 'desc' },
+          distinct: ['userId'],
+          select: { userId: true, netSalaryHalalas: true },
+          take: userIds.length,
         }),
         this.prisma.attendanceDay.findMany({
           where: {
@@ -1158,6 +1161,7 @@ export class PayrollService {
             status: 'INCOMPLETE',
           },
           include: { user: { select: { fullName: true } } },
+          take: 200,
         }),
         this.prisma.employeeDocument.findMany({
           where: {
@@ -1165,6 +1169,7 @@ export class PayrollService {
             expiryDateIso: { lte: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10) },
           },
           include: { user: { select: { fullName: true } } },
+          take: 200,
         }),
         this.prisma.reimbursementClaim.findMany({
           where: {
@@ -1173,6 +1178,7 @@ export class PayrollService {
             createdAt: { gte: startDate, lte: endDate },
           },
           include: { user: { select: { fullName: true } } },
+          take: 200,
         }),
       ]);
 

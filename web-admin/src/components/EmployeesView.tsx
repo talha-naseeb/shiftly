@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   KeyRound,
   Pencil,
   Plus,
@@ -20,6 +21,11 @@ import { EmployeeFormDrawer } from './EmployeeFormDrawer';
 import { EmploymentChangeDrawer } from './EmploymentChangeDrawer';
 import { DeactivateEmployeeDialog } from './DeactivateEmployeeDialog';
 import { TemporaryPasswordModal } from './TemporaryPasswordModal';
+import {
+  ChecklistTask,
+  getEmployeeChecklist,
+  toggleChecklistTask,
+} from '../api/copilotApi';
 
 interface EmployeesViewProps {
   isArabic: boolean;
@@ -79,6 +85,9 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [pendingRowId, setPendingRowId] = useState<string | null>(null);
   const [temporaryPassword, setTemporaryPassword] = useState<TemporaryCredential>(null);
   const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
+  const [checklistTarget, setChecklistTarget] = useState<AdminEmployee | null>(null);
+  const [checklistTasks, setChecklistTasks] = useState<ChecklistTask[]>([]);
+  const [checklistError, setChecklistError] = useState<string | null>(null);
   // Guards against a slow count landing after the dialog closed or moved on.
   const pendingApprovalsRequest = useRef(0);
 
@@ -672,6 +681,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       </button>
                       <button
                         type="button"
+                        onClick={async () => {
+                          setChecklistTarget(employee);
+                          setChecklistError(null);
+                          try {
+                            setChecklistTasks(await getEmployeeChecklist(employee.id));
+                          } catch (err: any) {
+                            setChecklistError(err?.message || 'Failed to load checklist.');
+                          }
+                        }}
+                        title={isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding Checklist'}
+                        className={ROW_ACTION_CLASS}
+                      >
+                        <ClipboardCheck size={15} />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void openStatusDialog(employee)}
                         aria-label={
                           employee.status === 'INACTIVE'
@@ -797,6 +822,61 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           isArabic={isArabic}
           onClose={() => setTemporaryPassword(null)}
         />
+      )}
+
+      {checklistTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                {checklistTarget.name} — {isArabic ? 'قائمة المهام' : 'Checklist'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setChecklistTarget(null)}
+                className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
+              >
+                {isArabic ? 'إغلاق' : 'Close'}
+              </button>
+            </div>
+            {checklistError && <p className="text-xs text-rose-500">{checklistError}</p>}
+            {checklistTasks.length === 0 && !checklistError && (
+              <p className="text-xs text-slate-500">
+                {isArabic ? 'لا توجد مهام مسجلة.' : 'No checklist tasks found.'}
+              </p>
+            )}
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {checklistTasks.map((task) => (
+                <label
+                  key={task.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs cursor-pointer"
+                >
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={task.status === 'DONE'}
+                      onChange={async () => {
+                        const next = task.status === 'DONE' ? 'PENDING' : 'DONE';
+                        try {
+                          const updated = await toggleChecklistTask(checklistTarget.id, task.id, next);
+                          setChecklistTasks((prev) =>
+                            prev.map((t) => (t.id === updated.id ? updated : t)),
+                          );
+                        } catch (err: any) {
+                          setChecklistError(err?.message || 'Failed to update task.');
+                        }
+                      }}
+                    />
+                    <span className={task.status === 'DONE' ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}>
+                      {task.title}
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">{task.flow}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

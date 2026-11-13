@@ -14,6 +14,7 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { Response } from 'express';
+import { IsIn, IsNumber, Min } from 'class-validator';
 import { PayrollService } from './payroll.service';
 import { AuditService } from '../../common/services/audit.service';
 import {
@@ -22,6 +23,26 @@ import {
 } from '../../common/decorators/current-user.decorator';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
+
+class CalculateEosbDto {
+  @IsIn(['SA', 'AE'])
+  country!: 'SA' | 'AE';
+
+  @IsIn(['RESIGNATION', 'TERMINATION'])
+  terminationType!: 'RESIGNATION' | 'TERMINATION';
+
+  @IsNumber()
+  @Min(0)
+  basicSalary!: number;
+
+  @IsNumber()
+  @Min(0)
+  totalMonthlyWage!: number;
+
+  @IsNumber()
+  @Min(0)
+  yearsOfService!: number;
+}
 
 @ApiTags('Payroll & GOSI')
 @Controller('payroll')
@@ -157,16 +178,7 @@ export class PayrollController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Calculate KSA or UAE End-of-Service Benefit (EOSB)' })
-  calculateEosb(
-    @Body()
-    body: {
-      country: 'SA' | 'AE';
-      terminationType: 'RESIGNATION' | 'TERMINATION';
-      basicSalary: number;
-      totalMonthlyWage: number;
-      yearsOfService: number;
-    },
-  ) {
+  calculateEosb(@Body() body: CalculateEosbDto) {
     return this.payrollService.calculateEosbFromInput(body);
   }
 

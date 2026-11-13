@@ -9,6 +9,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
+import { IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import { EmployeesService } from './employees.service';
 import { EmploymentChangesService } from './employment-changes.service';
 import {
@@ -24,6 +25,26 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+
+class AddChecklistTaskDto {
+  @IsOptional()
+  @IsIn(['ONBOARDING', 'OFFBOARDING'])
+  flow?: 'ONBOARDING' | 'OFFBOARDING';
+
+  @IsString()
+  @MinLength(2)
+  @MaxLength(200)
+  title!: string;
+
+  @IsOptional()
+  @IsIn(['DOCS', 'IT', 'HR', 'FINANCE'])
+  category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE';
+}
+
+class ToggleChecklistTaskDto {
+  @IsIn(['PENDING', 'DONE'])
+  status!: 'PENDING' | 'DONE';
+}
 
 @ApiTags('Employees')
 @Controller('employees')
@@ -172,7 +193,7 @@ export class EmployeesController {
   @ApiOperation({ summary: 'Add an onboarding/offboarding checklist task' })
   async addChecklistTask(
     @Param('id') id: string,
-    @Body() body: { flow?: 'ONBOARDING' | 'OFFBOARDING'; title: string; category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE' },
+    @Body() body: AddChecklistTaskDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.employeesService.addChecklistTask(id, body, actor);
@@ -185,7 +206,7 @@ export class EmployeesController {
   async toggleChecklistTask(
     @Param('id') id: string,
     @Param('taskId') taskId: string,
-    @Body() body: { status: 'PENDING' | 'DONE' },
+    @Body() body: ToggleChecklistTaskDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
     return this.employeesService.toggleChecklistTask(id, taskId, body.status, actor);

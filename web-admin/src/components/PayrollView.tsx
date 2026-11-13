@@ -796,8 +796,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
               onClick={async () => {
                 if (!activeRun) return;
                 setBusyAction(true);
+                setStatusBanner(null);
                 try {
                   setAnomalyReport(await auditPayrollAnomalies(activeRun.id));
+                } catch (err: any) {
+                  setStatusBanner(err?.message || 'Failed to run payroll anomaly audit.');
                 } finally {
                   setBusyAction(false);
                 }
@@ -876,15 +879,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             <button
               type="button"
               onClick={async () => {
-                setEosbResult(
-                  await calculateEosb({
-                    country: eosbCountry,
-                    terminationType: eosbTermType,
-                    basicSalary: Number(eosbBasic) || 0,
-                    totalMonthlyWage: Number(eosbTotal) || 0,
-                    yearsOfService: Number(eosbYears) || 0,
-                  }),
-                );
+                setStatusBanner(null);
+                try {
+                  setEosbResult(
+                    await calculateEosb({
+                      country: eosbCountry,
+                      terminationType: eosbTermType,
+                      basicSalary: Number(eosbBasic) || 0,
+                      totalMonthlyWage: Number(eosbTotal) || 0,
+                      yearsOfService: Number(eosbYears) || 0,
+                    }),
+                  );
+                } catch (err: any) {
+                  setStatusBanner(err?.message || 'Failed to calculate EOSB.');
+                }
               }}
               className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-xs font-bold"
             >

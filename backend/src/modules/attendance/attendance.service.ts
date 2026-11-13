@@ -537,6 +537,7 @@ export class AttendanceService {
     return this.prisma.remoteWorkRequest.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      take: 100,
       include: {
         decidedBy: { select: { fullName: true, employeeId: true } },
       },
@@ -553,6 +554,7 @@ export class AttendanceService {
           user: { select: { fullName: true, employeeId: true, department: true } },
         },
         orderBy: { createdAt: 'asc' },
+        take: 100,
       });
     }
 
@@ -566,6 +568,7 @@ export class AttendanceService {
         user: { select: { fullName: true, employeeId: true, department: true } },
       },
       orderBy: { createdAt: 'asc' },
+      take: 100,
     });
   }
 

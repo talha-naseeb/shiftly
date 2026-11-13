@@ -400,6 +400,7 @@ export class LeavesService {
     return this.prisma.leaveRequest.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      take: 100,
       include: {
         managerReviewedBy: { select: { id: true, firstName: true, lastName: true } },
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
@@ -431,6 +432,7 @@ export class LeavesService {
           managerReviewedBy: { select: { firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'asc' },
+        take: 100,
       });
     }
 
@@ -461,6 +463,7 @@ export class LeavesService {
         },
       },
       orderBy: { createdAt: 'asc' },
+      take: 100,
     });
   }
 
@@ -484,6 +487,7 @@ export class LeavesService {
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
       },
       orderBy: { createdAt: 'desc' },
+      take: 200,
     });
   }
 

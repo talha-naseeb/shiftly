@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar, AdminTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AdminLoginScreen } from './components/AdminLoginScreen';
@@ -154,6 +154,14 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMobileDrawerOpen]);
 
+  const cacheRef = useRef({
+    employees: false,
+    branches: false,
+    leaves: false,
+    attendance: false,
+    payroll: false,
+  });
+
   const loadRouteData = useCallback(
     async (tab: AdminTab, force = false) => {
       if (!session) return;
@@ -162,25 +170,26 @@ export const App: React.FC = () => {
 
       setLoadError(null);
       const tasks: Promise<void>[] = [];
+      const c = cacheRef.current;
 
       if (tab === 'overview') {
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
-        if (force || !leaves) tasks.push(fetchAdminLeaves().then(setLeaves));
-        if (force || !attendance) tasks.push(fetchAdminAttendance().then(setAttendance));
-        if (force || !payroll) tasks.push(fetchAdminPayrollSummary().then(setPayroll));
+        if (force || !c.employees) tasks.push(fetchAdminEmployees().then((v) => { c.employees = true; setEmployees(v); }));
+        if (force || !c.branches) tasks.push(fetchAdminBranches().then((v) => { c.branches = true; setBranches(v); }));
+        if (force || !c.leaves) tasks.push(fetchAdminLeaves().then((v) => { c.leaves = true; setLeaves(v); }));
+        if (force || !c.attendance) tasks.push(fetchAdminAttendance().then((v) => { c.attendance = true; setAttendance(v); }));
+        if (force || !c.payroll) tasks.push(fetchAdminPayrollSummary().then((v) => { c.payroll = true; setPayroll(v); }));
       } else if (tab === 'attendance') {
-        if (force || !attendance) tasks.push(fetchAdminAttendance().then(setAttendance));
+        if (force || !c.attendance) tasks.push(fetchAdminAttendance().then((v) => { c.attendance = true; setAttendance(v); }));
       } else if (tab === 'branches') {
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
+        if (force || !c.branches) tasks.push(fetchAdminBranches().then((v) => { c.branches = true; setBranches(v); }));
       } else if (tab === 'leaves') {
-        if (force || !leaves) tasks.push(fetchAdminLeaves().then(setLeaves));
+        if (force || !c.leaves) tasks.push(fetchAdminLeaves().then((v) => { c.leaves = true; setLeaves(v); }));
       } else if (tab === 'employees') {
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
+        if (force || !c.branches) tasks.push(fetchAdminBranches().then((v) => { c.branches = true; setBranches(v); }));
+        if (force || !c.employees) tasks.push(fetchAdminEmployees().then((v) => { c.employees = true; setEmployees(v); }));
       } else if (tab === 'payroll') {
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
-        if (force || !payroll) tasks.push(fetchAdminPayrollSummary().then(setPayroll));
+        if (force || !c.employees) tasks.push(fetchAdminEmployees().then((v) => { c.employees = true; setEmployees(v); }));
+        if (force || !c.payroll) tasks.push(fetchAdminPayrollSummary().then((v) => { c.payroll = true; setPayroll(v); }));
       }
 
       if (tasks.length === 0) return;
@@ -198,7 +207,7 @@ export const App: React.FC = () => {
         setRouteLoading(false);
       }
     },
-    [session, employees, branches, leaves, attendance, payroll],
+    [session],
   );
 
   useEffect(() => {
