@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -57,15 +57,33 @@ const PLANS: AdminWorkspaceSummary['planCode'][] = [
 const APPROVAL_POLICIES: NonNullable<AdminWorkspaceSummary['leaveApprovalPolicy']>[] = [
   'MANAGER_ONLY',
   'MANAGER_THEN_HR',
-  'HR_ONLY',
-];
+  ];
+
+const PLAN_LABELS: Record<AdminWorkspaceSummary['planCode'], string> = {
+  INDIVIDUAL_FREE: 'Individual Free',
+  INDIVIDUAL_PRO: 'Individual Pro',
+  BUSINESS_STARTER: 'Business Starter',
+  BUSINESS_GROWTH: 'Business Growth',
+  ENTERPRISE: 'Enterprise',
+};
+
+const POLICY_LABELS: Record<string, { en: string; ar: string }> = {
+  MANAGER_ONLY: { en: 'Manager Approval Only (1-Step)', ar: 'موافقة المدير فقط (خطوة واحدة)' },
+  MANAGER_THEN_HR: { en: 'Manager → HR Approval (2-Step)', ar: 'المدير ثم الموارد البشرية (خطوتان)' },
+};
+
+type OverviewPartition = 'switcher' | 'settings' | 'create';
 
 export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   isArabic,
   session,
   onSessionChanged,
 }) => {
+  const isPlatformAdmin = Boolean(session.user.isPlatformAdmin);
   const [subTab, setSubTab] = useState<WorkspaceSubTab>('overview');
+  const [overviewPartition, setOverviewPartition] = useState<OverviewPartition>(
+    isPlatformAdmin ? 'switcher' : 'settings',
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -125,14 +143,73 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
     Array<{ providerGroupId: string; providerGroupName: string; role: WorkspaceMemberRole }>
   >([]);
 
-  const currentRole = current?.membership?.role ?? session.membership?.role ?? 'HR_ADMIN';
+  const [switchedSession, setSwitchedSession] = useState<UserSession | null>(null);
+  const activeSession = switchedSession ?? session;
+  const currentRole =
+    current?.membership?.role ?? activeSession.membership?.role ?? 'HR_ADMIN';
   const isOwner = currentRole === 'OWNER';
   const canManageAdmin = currentRole === 'OWNER' || currentRole === 'HR_ADMIN';
+  const loadSeqRef = useRef(0);
+  const prevWorkspaceIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    setSwitchedSession(null);
+  }, [session]);
+
+  const resetSsoForm = useCallback(() => {
+    setSsoProvider('MICROSOFT');
+    setSsoDomain('');
+    setSsoTenantId('');
+    setSsoClientId('');
+    setSsoClientSecret('');
+    setSsoEnforced(false);
+    setSsoAutoProvision(false);
+    setSsoAllowHrMapping(false);
+    setSsoDefaultRole('EMPLOYEE');
+    setSsoStatus('DRAFT');
+    setGroupRows([]);
+  }, []);
+
+  const resetTenantDrafts = useCallback(() => {
+    resetSsoForm();
+    setIssuedToken(null);
+    setInviteEmail('');
+    setInviteTitle('');
+    setInviteDept('');
+    setInviteRole('EMPLOYEE');
+  }, [resetSsoForm]);
+
+  const resetWorkspaceViewState = useCallback(() => {
+    setCurrent(null);
+    setMembers([]);
+    setMemberDrafts({});
+    setSsoConfig(null);
+    setInvites([]);
+    setWsName('');
+    setWsNameAr('');
+    setWsCountry('SA');
+    setWsTimezone('Asia/Riyadh');
+    setWsCurrency('SAR');
+    setWsPolicy('MANAGER_THEN_HR');
+    setWsPlan('ENTERPRISE');
+    setWsSeats('250');
+    resetTenantDrafts();
+  }, [resetTenantDrafts]);
 
   const loadAll = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     try {
       const [wsList, cur] = await Promise.all([fetchMyWorkspaces(), fetchCurrentWorkspace()]);
+      if (loadSeqRef.current !== seq) return;
+      if (prevWorkspaceIdRef.current !== null && prevWorkspaceIdRef.current !== cur.workspace.id) {
+        setMembers([]);
+        setMemberDrafts({});
+        setInvites([]);
+        setSsoConfig(null);
+        resetTenantDrafts();
+      }
+      prevWorkspaceIdRef.current = cur.workspace.id;
       setWorkspaces(wsList);
       setCurrent(cur);
       setWsName(cur.workspace.name || '');
@@ -145,6 +222,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       setWsSeats(String(cur.seats?.seatsPurchased ?? cur.entitlements.maxSeats));
 
       const memList = await fetchWorkspaceMembers();
+      if (loadSeqRef.current !== seq) return;
       setMembers(memList);
       const drafts: Record<
         string,
@@ -162,8 +240,9 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       if (cur.membership.role === 'OWNER' || cur.membership.role === 'HR_ADMIN') {
         const [invList, ssoRes] = await Promise.all([
           fetchWorkspaceInvites().catch(() => [] as WorkspaceInviteRecord[]),
-          fetchWorkspaceSso().catch(() => null),
+          isPlatformAdmin ? fetchWorkspaceSso().catch(() => null) : Promise.resolve(null),
         ]);
+        if (loadSeqRef.current !== seq) return;
         setInvites(invList);
         setSsoConfig(ssoRes);
         if (ssoRes) {
@@ -184,21 +263,46 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
               role: g.role,
             })),
           );
+        } else {
+          resetSsoForm();
         }
+      } else {
+        setInvites([]);
+        setSsoConfig(null);
+        resetSsoForm();
       }
     } catch (error) {
+      if (loadSeqRef.current !== seq) return;
       setBanner({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to load workspace details.',
       });
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
-  }, []);
+  }, [isPlatformAdmin, resetSsoForm, resetTenantDrafts]);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!isPlatformAdmin) {
+      setOverviewPartition('settings');
+      setSubTab((prev) => (prev === 'sso' ? 'overview' : prev));
+    }
+  }, [isPlatformAdmin]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const inviteParam = new URLSearchParams(window.location.search).get('invite');
+    if (inviteParam) {
+      setSubTab('invites');
+      setAcceptTokenInput(inviteParam);
+    }
+  }, []);
 
   const handleSwitch = async (workspaceId: string) => {
     setBusy(true);
@@ -206,6 +310,9 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
     try {
       const nextSession = await switchAdminWorkspace(workspaceId);
       onSessionChanged(nextSession);
+      setSwitchedSession(nextSession);
+      resetWorkspaceViewState();
+      prevWorkspaceIdRef.current = nextSession.workspace?.id ?? null;
       setBanner({
         type: 'ok',
         text: isArabic
@@ -248,6 +355,9 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       setNewWsName('');
       const nextSession = await switchAdminWorkspace(created.workspace.id);
       onSessionChanged(nextSession);
+      setSwitchedSession(nextSession);
+      resetWorkspaceViewState();
+      prevWorkspaceIdRef.current = nextSession.workspace?.id ?? null;
       setBanner({
         type: 'ok',
         text: isArabic
@@ -264,8 +374,6 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       setBusy(false);
     }
   };
-
-  const isPlatformAdmin = Boolean(session.user.isPlatformAdmin);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -407,7 +515,10 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
     setBusy(true);
     setBanner(null);
     try {
-      const res = await acceptWorkspaceInvite(acceptTokenInput);
+      const rawInput = acceptTokenInput.trim();
+      const match = rawInput.match(/[?&]invite=([^&]+)/);
+      const tokenToAccept = match ? decodeURIComponent(match[1]) : rawInput;
+      const res = await acceptWorkspaceInvite(tokenToAccept);
       setAcceptTokenInput('');
       setBanner({
         type: 'ok',
@@ -470,13 +581,23 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
           <h1 className="text-xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             <Layers size={20} className="text-macq-orange" />
             <span>
-              {isArabic ? 'مساحات العمل والدخول الموحد (SaaS)' : 'Workspaces, Seats & SSO'}
+              {isPlatformAdmin
+                ? isArabic
+                  ? 'مساحات العمل والدخول الموحد (SaaS)'
+                  : 'Workspaces, Seats & SSO'
+                : isArabic
+                  ? `إعدادات الشركة والفريق — ${current?.workspace.name ?? activeSession.workspace?.name ?? ''}`
+                  : `${current?.workspace.name ?? activeSession.workspace?.name ?? 'Company'} — Settings & Team`}
             </span>
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isArabic
-              ? 'إدارة مساحات العمل متعددة المستأجرين، المقاعد، الدعوات، وسياسات الدخول الموحد.'
-              : 'Manage multi-tenant workspaces, memberships, seat billing, invitations, and per-tenant SSO.'}
+            {isPlatformAdmin
+              ? isArabic
+                ? 'إدارة مساحات العمل متعددة المستأجرين، المقاعد، الدعوات، وسياسات الدخول الموحد.'
+                : 'Manage multi-tenant workspaces, memberships, seat billing, invitations, and per-tenant SSO.'
+              : isArabic
+                ? 'إدارة إعدادات شركتك، الأعضاء والأدوار، وروابط دعوات الفريق.'
+                : 'Manage your company settings, team members & roles, and shareable team invitation links.'}
           </p>
         </div>
 
@@ -508,11 +629,35 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       <div className="flex flex-wrap gap-2">
         {(
           [
-            { id: 'overview', labelEn: 'Workspaces & Plan', labelAr: 'مساحات العمل والخطة', icon: Building2 },
-            { id: 'members', labelEn: 'Members & Roles', labelAr: 'الأعضاء والأدوار', icon: Users },
-            { id: 'invites', labelEn: 'Invitations', labelAr: 'الدعوات', icon: MailPlus },
-            { id: 'sso', labelEn: 'SSO & Group Mapping', labelAr: 'الدخول الموحد (SSO)', icon: KeyRound },
-          ] as const
+            {
+              id: 'overview' as const,
+              labelEn: isPlatformAdmin ? 'Workspaces & Plan' : 'Company Settings',
+              labelAr: isPlatformAdmin ? 'مساحات العمل والخطة' : 'إعدادات الشركة',
+              icon: Building2,
+            },
+            {
+              id: 'members' as const,
+              labelEn: 'Members & Roles',
+              labelAr: 'الأعضاء والأدوار',
+              icon: Users,
+            },
+            {
+              id: 'invites' as const,
+              labelEn: isPlatformAdmin ? 'Invitations' : 'Team Invitations',
+              labelAr: isPlatformAdmin ? 'الدعوات' : 'دعوات الفريق',
+              icon: MailPlus,
+            },
+            ...(isPlatformAdmin
+              ? [
+                  {
+                    id: 'sso' as const,
+                    labelEn: 'SSO & Group Mapping',
+                    labelAr: 'الدخول الموحد (SSO)',
+                    icon: KeyRound,
+                  },
+                ]
+              : []),
+          ]
         ).map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
@@ -534,285 +679,417 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
         })}
       </div>
 
-      {/* TAB 1: Overview, Switcher, Create & Settings */}
+      {/* TAB 1: Overview partitioned into Switcher, Settings & Plan, and Create Workspace */}
       {subTab === 'overview' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Active Workspace + Switcher */}
-          <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-4 shadow-sm">
-            {current && (
-              <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                    {isArabic ? 'مساحة العمل النشطة' : 'Active Workspace'}
-                  </span>
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-macq-orange/15 text-macq-orange">
-                    {current.workspace.type} · {current.workspace.planCode}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                    {current.workspace.name}
-                  </h2>
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
-                    {formatWorkspaceRoleLabel(
-                      current.membership.role,
-                      current.workspace.type,
-                      isArabic,
-                    )}
-                  </span>
-                </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {isArabic
-                    ? `المقاعد: ${current.seats.usedSeats} / ${current.seats.seatsPurchased} (نشط ${current.seats.activeMembers}، دعوات معلّقة ${current.seats.pendingInvites})`
-                    : `Seats: ${current.seats.usedSeats} / ${current.seats.seatsPurchased} (${current.seats.activeMembers} active, ${current.seats.pendingInvites} pending invites)`}
-                </div>
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {[
-                    ['Payroll', current.entitlements.payroll],
-                    ['SSO', current.entitlements.sso],
-                    ['Audit', current.entitlements.audit],
-                    ['Multi-Branch', current.entitlements.multiBranch],
-                    ['Claims & Vault', current.entitlements.claimsVault],
-                  ].map(([label, enabled]) => (
-                    <span
-                      key={String(label)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
-                        enabled
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
-                          : 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400'
-                      }`}
-                    >
-                      {String(label)}
-                    </span>
-                  ))}
-                </div>
-                {current.workspace.type === 'PERSONAL' && isOwner && (
-                  <button
-                    type="button"
-                    onClick={() => void handleConvertBusiness()}
-                    disabled={busy}
-                    className="mt-2 w-full py-2 rounded-xl bg-macq-orange text-white text-xs font-bold hover:opacity-90"
-                  >
-                    {isArabic ? 'ترقية إلى مساحة عمل للأعمال' : 'Upgrade Personal → Business'}
-                  </button>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                {isArabic ? 'مساحات العمل الخاصة بك' : 'Your Workspaces'}
-              </h3>
-              {workspaces.map((item) => {
-                const isActive = item.workspace.id === current?.workspace.id;
+        <div className="space-y-4">
+          {/* Inner Partition Tabs (Super Admin / Platform Owner only) */}
+          {isPlatformAdmin && (
+            <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/60">
+              {(
+                [
+                  {
+                    id: 'switcher',
+                    en: '1. Active & Your Workspaces',
+                    ar: '1. مساحة العمل النشطة والتبديل',
+                  },
+                  {
+                    id: 'settings',
+                    en: '2. Workspace Settings & Plan',
+                    ar: '2. إعدادات مساحة العمل والخطة',
+                  },
+                  {
+                    id: 'create',
+                    en: '3. Create New Workspace',
+                    ar: '3. إنشاء مساحة عمل جديدة',
+                  },
+                ] as const
+              ).map((part) => {
+                const isPartActive = overviewPartition === part.id;
                 return (
-                  <div
-                    key={item.workspace.id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-700/70"
+                  <button
+                    key={part.id}
+                    type="button"
+                    onClick={() => setOverviewPartition(part.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                      isPartActive
+                        ? 'bg-macq-navy text-white shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:bg-white/60 dark:hover:bg-slate-700/50'
+                    }`}
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
-                        {item.workspace.name}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {formatWorkspaceRoleLabel(item.membership.role, item.workspace.type, isArabic)}{' '}
-                        · {item.workspace.type} · {item.seats.usedSeats}/{item.seats.seatsPurchased}{' '}
-                        {isArabic ? 'مقاعد' : 'seats'}
-                      </p>
-                    </div>
-                    {isActive ? (
-                      <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
-                        {isArabic ? 'نشط' : 'Active'}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleSwitch(item.workspace.id)}
-                        disabled={busy}
-                        className="px-3 py-1.5 rounded-lg bg-macq-navy text-white text-[11px] font-bold hover:opacity-90"
-                      >
-                        {isArabic ? 'تبديل' : 'Switch'}
-                      </button>
-                    )}
-                  </div>
+                    {isArabic ? part.ar : part.en}
+                  </button>
                 );
               })}
             </div>
+          )}
 
-            <form onSubmit={handleCreateWorkspace} className="pt-3 border-t border-slate-200 dark:border-slate-700/60 space-y-2.5">
-              <h3 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                <Plus size={14} className="text-macq-orange" />
-                <span>{isArabic ? 'إنشاء مساحة عمل جديدة' : 'Create Workspace'}</span>
-              </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <select
-                  value={newWsType}
-                  onChange={(e) => setNewWsType(e.target.value as 'BUSINESS' | 'PERSONAL')}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+          {/* Partition 1: Active Workspace + Switcher (Super Admin / Platform Owner only) */}
+          {isPlatformAdmin && overviewPartition === 'switcher' && (
+            <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-4 shadow-sm">
+              {current && (
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/60 p-4 border border-slate-200/70 dark:border-slate-700/60 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                      {isArabic ? 'مساحة العمل النشطة حالياً' : 'Current Active Workspace'}
+                    </span>
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-extrabold bg-macq-orange/15 text-macq-orange">
+                      {current.workspace.type} · {PLAN_LABELS[current.workspace.planCode] || current.workspace.planCode}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
+                      {current.workspace.name}
+                    </h2>
+                    <span className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                      {formatWorkspaceRoleLabel(
+                        current.membership.role,
+                        current.workspace.type,
+                        isArabic,
+                      )}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">
+                    {isArabic
+                      ? `المقاعد: ${current.seats.usedSeats} / ${current.seats.seatsPurchased} (نشط ${current.seats.activeMembers}، دعوات معلّقة ${current.seats.pendingInvites})`
+                      : `Seats: ${current.seats.usedSeats} / ${current.seats.seatsPurchased} (${current.seats.activeMembers} active, ${current.seats.pendingInvites} pending invites)`}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {[
+                      ['Payroll', current.entitlements.payroll],
+                      ['SSO', current.entitlements.sso],
+                      ['Audit', current.entitlements.audit],
+                      ['Multi-Branch', current.entitlements.multiBranch],
+                      ['Claims & Vault', current.entitlements.claimsVault],
+                    ].map(([label, enabled]) => (
+                      <span
+                        key={String(label)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          enabled
+                            ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                            : 'bg-slate-200 text-slate-500 dark:bg-slate-700 dark:text-slate-400'
+                        }`}
+                      >
+                        {String(label)}
+                      </span>
+                    ))}
+                  </div>
+                  {current.workspace.type === 'PERSONAL' && isOwner && (
+                    <button
+                      type="button"
+                      onClick={() => void handleConvertBusiness()}
+                      disabled={busy}
+                      className="mt-2 w-full py-2 rounded-xl bg-macq-orange text-white text-xs font-bold hover:opacity-90"
+                    >
+                      {isArabic ? 'ترقية إلى مساحة عمل للأعمال' : 'Upgrade Personal → Business'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    {isArabic ? 'جميع مساحات العمل الخاصة بك' : 'Switch Between Your Workspaces'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setOverviewPartition('create')}
+                    className="inline-flex items-center gap-1 text-xs font-bold text-macq-orange hover:underline"
+                  >
+                    <Plus size={13} />
+                    <span>{isArabic ? 'إنشاء مساحة جديدة' : 'New Workspace'}</span>
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {workspaces.map((item) => {
+                    const isActive = item.workspace.id === current?.workspace.id;
+                    return (
+                      <div
+                        key={item.workspace.id}
+                        className={`flex items-center justify-between gap-3 p-3.5 rounded-xl border ${
+                          isActive
+                            ? 'border-emerald-300 dark:border-emerald-700 bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : 'border-slate-200 dark:border-slate-700/70'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+                            {item.workspace.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            {formatWorkspaceRoleLabel(item.membership.role, item.workspace.type, isArabic)}{' '}
+                            · {item.workspace.type === 'BUSINESS' ? 'Business' : 'Personal'} ·{' '}
+                            {item.seats.usedSeats}/{item.seats.seatsPurchased}{' '}
+                            {isArabic ? 'مقاعد' : 'seats'}
+                          </p>
+                        </div>
+                        {isActive ? (
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold">
+                            {isArabic ? 'نشط' : 'Active'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void handleSwitch(item.workspace.id)}
+                            disabled={busy}
+                            className="px-3 py-1.5 rounded-lg bg-macq-navy text-white text-[11px] font-bold hover:opacity-90"
+                          >
+                            {isArabic ? 'تبديل' : 'Switch'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Partition 2: Workspace / Company Settings */}
+          {(!isPlatformAdmin || overviewPartition === 'settings') && (
+            <form
+              onSubmit={handleSaveSettings}
+              className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-4 shadow-sm max-w-3xl"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                    {isPlatformAdmin
+                      ? isArabic
+                        ? 'إعدادات مساحة العمل والخطة'
+                        : 'Workspace Settings & Plan'
+                      : isArabic
+                        ? 'إعدادات الشركة'
+                        : 'Company Settings'}
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    {current?.workspace.name ?? activeSession.workspace?.name}
+                  </p>
+                </div>
+                {current && (
+                  <span className="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-macq-orange/15 text-macq-orange">
+                    {PLAN_LABELS[current.workspace.planCode] || current.workspace.planCode} ·{' '}
+                    {current.seats.usedSeats}/{current.seats.seatsPurchased}{' '}
+                    {isArabic ? 'مقاعد' : 'seats'}
+                  </span>
+                )}
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'اسم الشركة (EN)' : 'Company Name (EN)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={wsName}
+                    onChange={(e) => setWsName(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'اسم الشركة (AR)' : 'Company Name (AR)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={wsNameAr}
+                    onChange={(e) => setWsNameAr(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'الدولة' : 'Country'}
+                  </label>
+                  <input
+                    type="text"
+                    value={wsCountry}
+                    onChange={(e) => setWsCountry(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'المنطقة الزمنية' : 'Timezone'}
+                  </label>
+                  <input
+                    type="text"
+                    value={wsTimezone}
+                    onChange={(e) => setWsTimezone(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'العملة' : 'Currency'}
+                  </label>
+                  <input
+                    type="text"
+                    value={wsCurrency}
+                    onChange={(e) => setWsCurrency(e.target.value)}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'سياسة اعتماد الإجازات' : 'Leave Approval Policy'}
+                  </label>
+                  <select
+                    value={wsPolicy}
+                    onChange={(e) =>
+                      setWsPolicy(
+                        e.target.value as NonNullable<AdminWorkspaceSummary['leaveApprovalPolicy']>,
+                      )
+                    }
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    {APPROVAL_POLICIES.map((p) => (
+                      <option key={p} value={p}>
+                        {isArabic ? POLICY_LABELS[p]?.ar || p : POLICY_LABELS[p]?.en || p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {isPlatformAdmin && (
+                  <>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        {isArabic ? 'الخطة (تُدار من المنصة)' : 'Plan Tier (Platform Managed)'}
+                      </label>
+                      <select
+                        value={wsPlan}
+                        disabled={!isOwner}
+                        onChange={(e) =>
+                          setWsPlan(e.target.value as AdminWorkspaceSummary['planCode'])
+                        }
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold disabled:opacity-60"
+                      >
+                        {PLANS.map((plan) => (
+                          <option key={plan} value={plan}>
+                            {PLAN_LABELS[plan] || plan}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                        {isArabic ? 'المقاعد المشتراة' : 'Seats Purchased'}
+                      </label>
+                      <input
+                        type="number"
+                        min={1}
+                        disabled={!isOwner}
+                        value={wsSeats}
+                        onChange={(e) => setWsSeats(e.target.value)}
+                        className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+              {canManageAdmin && (
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-6 py-2.5 rounded-xl bg-macq-orange text-white text-xs font-extrabold hover:opacity-90"
                 >
-                  <option value="BUSINESS">BUSINESS</option>
-                  <option value="PERSONAL">PERSONAL</option>
-                </select>
-                <input
-                  type="text"
-                  value={newWsName}
-                  onChange={(e) => setNewWsName(e.target.value)}
-                  placeholder={isArabic ? 'اسم مساحة العمل' : 'Workspace name'}
-                  className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
+                  {isArabic ? 'حفظ الإعدادات' : 'Save Company Settings'}
+                </button>
+              )}
+            </form>
+          )}
+
+          {/* Partition 3: Create New Workspace (Super Admin / Platform Owner only) */}
+          {isPlatformAdmin && overviewPartition === 'create' && (
+            <form
+              onSubmit={handleCreateWorkspace}
+              className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-4 shadow-sm max-w-2xl"
+            >
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                  <Plus size={16} className="text-macq-orange" />
+                  <span>{isArabic ? 'إنشاء مساحة عمل جديدة' : 'Create New Workspace'}</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {isArabic
+                    ? 'أنشئ مساحة عمل مستقلة لشركة أو فرع جديد وقم بالتبديل إليها مباشرة.'
+                    : 'Provision an isolated tenant workspace for a new company or personal sandbox.'}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'نوع مساحة العمل' : 'Workspace Type'}
+                  </label>
+                  <select
+                    value={newWsType}
+                    onChange={(e) => setNewWsType(e.target.value as 'BUSINESS' | 'PERSONAL')}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="BUSINESS">{isArabic ? 'أعمال / شركة (Business)' : 'Business / Company'}</option>
+                    <option value="PERSONAL">{isArabic ? 'شخصي (Personal)' : 'Personal Workspace'}</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'اسم مساحة العمل' : 'Workspace Name'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newWsName}
+                    onChange={(e) => setNewWsName(e.target.value)}
+                    placeholder={isArabic ? 'مثال: شركة أكمي' : 'e.g. Acme Gulf Corp'}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
+                  />
+                </div>
               </div>
               {newWsType === 'BUSINESS' && (
-                <select
-                  value={newWsPlan}
-                  onChange={(e) => setNewWsPlan(e.target.value as AdminWorkspaceSummary['planCode'])}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
-                >
-                  <option value="BUSINESS_STARTER">BUSINESS_STARTER</option>
-                  <option value="BUSINESS_GROWTH">BUSINESS_GROWTH</option>
-                  <option value="ENTERPRISE">ENTERPRISE</option>
-                </select>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-500 mb-1">
+                    {isArabic ? 'خطة الاشتراك' : 'Subscription Plan'}
+                  </label>
+                  <select
+                    value={newWsPlan}
+                    onChange={(e) => setNewWsPlan(e.target.value as AdminWorkspaceSummary['planCode'])}
+                    className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-semibold"
+                  >
+                    <option value="BUSINESS_STARTER">Business Starter</option>
+                    <option value="BUSINESS_GROWTH">Business Growth</option>
+                    <option value="ENTERPRISE">Enterprise</option>
+                  </select>
+                </div>
               )}
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full py-2 rounded-xl bg-macq-navy text-white text-xs font-bold hover:opacity-90"
+                className="px-6 py-2.5 rounded-xl bg-macq-navy text-white text-xs font-bold hover:opacity-90"
               >
-                {isArabic ? 'إنشاء والتبديل' : 'Create & Switch'}
+                {isArabic ? 'إنشاء والتبديل' : 'Create & Switch Workspace'}
               </button>
             </form>
-          </div>
-
-          {/* Workspace Settings */}
-          <form
-            onSubmit={handleSaveSettings}
-            className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-3.5 shadow-sm"
-          >
-            <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
-              {isArabic ? 'إعدادات مساحة العمل والخطة' : 'Workspace Settings & Plan'}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'الاسم (EN)' : 'Name (EN)'}
-                </label>
-                <input
-                  type="text"
-                  value={wsName}
-                  onChange={(e) => setWsName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'الاسم (AR)' : 'Name (AR)'}
-                </label>
-                <input
-                  type="text"
-                  value={wsNameAr}
-                  onChange={(e) => setWsNameAr(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'الدولة' : 'Country'}
-                </label>
-                <input
-                  type="text"
-                  value={wsCountry}
-                  onChange={(e) => setWsCountry(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'المنطقة الزمنية' : 'Timezone'}
-                </label>
-                <input
-                  type="text"
-                  value={wsTimezone}
-                  onChange={(e) => setWsTimezone(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'العملة' : 'Currency'}
-                </label>
-                <input
-                  type="text"
-                  value={wsCurrency}
-                  onChange={(e) => setWsCurrency(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'سياسة اعتماد الإجازات' : 'Leave Approval Policy'}
-                </label>
-                <select
-                  value={wsPolicy}
-                  onChange={(e) =>
-                    setWsPolicy(
-                      e.target.value as NonNullable<AdminWorkspaceSummary['leaveApprovalPolicy']>,
-                    )
-                  }
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
-                >
-                  {APPROVAL_POLICIES.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'الخطة (تُدار من المنصة)' : 'Plan (Platform Managed)'}
-                </label>
-                <select
-                  value={wsPlan}
-                  disabled={!isPlatformAdmin || !isOwner}
-                  onChange={(e) => setWsPlan(e.target.value as AdminWorkspaceSummary['planCode'])}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
-                >
-                  {PLANS.map((plan) => (
-                    <option key={plan} value={plan}>
-                      {plan}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 mb-1">
-                  {isArabic ? 'المقاعد المشتراة' : 'Seats Purchased'}
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  disabled={!isPlatformAdmin || !isOwner}
-                  value={wsSeats}
-                  onChange={(e) => setWsSeats(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs disabled:opacity-60"
-                />
-              </div>
-            </div>
-            {canManageAdmin && (
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full py-2.5 rounded-xl bg-macq-orange text-white text-xs font-extrabold hover:opacity-90"
-              >
-                {isArabic ? 'حفظ الإعدادات' : 'Save Workspace Settings'}
-              </button>
-            )}
-          </form>
+          )}
         </div>
       )}
 
       {/* TAB 2: Members & Roles */}
       {subTab === 'members' && (
-        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 shadow-sm overflow-x-auto">
+        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 shadow-sm space-y-4 overflow-x-auto">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {current?.workspace.name ?? activeSession.workspace?.name ?? (isArabic ? 'الشركة' : 'Company')}{' '}
+                — {isArabic ? 'الأعضاء والأدوار' : 'Members & Roles'}
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                {isArabic
+                  ? 'إدارة صلاحيات الأعضاء وهيكل التقارير في هذه الشركة.'
+                  : 'Manage member roles, status, and reporting hierarchy for this company.'}
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-lg text-[10px] font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+              {members.length} {isArabic ? 'عضو' : 'members'}
+            </span>
+          </div>
           <table className="w-full text-xs text-left rtl:text-right">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 uppercase">
@@ -830,6 +1107,8 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                   status: m.status,
                   reportsToMembershipId: m.reportsToMembershipId || '',
                 };
+                const rowLockedForNonOwner =
+                  !isOwner && (m.role === 'OWNER' || m.role === 'HR_ADMIN');
                 return (
                   <tr key={m.id}>
                     <td className="py-3 pr-3">
@@ -840,6 +1119,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                     </td>
                     <td className="py-3 pr-3">
                       <select
+                        disabled={rowLockedForNonOwner}
                         value={draft.role}
                         onChange={(e) =>
                           setMemberDrafts((prev) => ({
@@ -847,16 +1127,19 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                             [m.id]: { ...draft, role: e.target.value as WorkspaceMemberRole },
                           }))
                         }
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs disabled:opacity-60 disabled:cursor-not-allowed"
                       >
-                        <option value="OWNER">OWNER</option>
-                        <option value="HR_ADMIN">HR_ADMIN</option>
+                        {(isOwner || m.role === 'OWNER') && <option value="OWNER">OWNER</option>}
+                        {(isOwner || m.role === 'HR_ADMIN') && (
+                          <option value="HR_ADMIN">HR_ADMIN</option>
+                        )}
                         <option value="MANAGER">MANAGER</option>
                         <option value="EMPLOYEE">EMPLOYEE</option>
                       </select>
                     </td>
                     <td className="py-3 pr-3">
                       <select
+                        disabled={rowLockedForNonOwner}
                         value={draft.status}
                         onChange={(e) =>
                           setMemberDrafts((prev) => ({
@@ -864,7 +1147,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                             [m.id]: { ...draft, status: e.target.value as WorkspaceMemberStatus },
                           }))
                         }
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <option value="ACTIVE">ACTIVE</option>
                         <option value="SUSPENDED">SUSPENDED</option>
@@ -872,6 +1155,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                     </td>
                     <td className="py-3 pr-3">
                       <select
+                        disabled={rowLockedForNonOwner}
                         value={draft.reportsToMembershipId}
                         onChange={(e) =>
                           setMemberDrafts((prev) => ({
@@ -879,7 +1163,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                             [m.id]: { ...draft, reportsToMembershipId: e.target.value },
                           }))
                         }
-                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs max-w-[180px]"
+                        className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs max-w-[180px] disabled:opacity-60 disabled:cursor-not-allowed"
                       >
                         <option value="">{isArabic ? 'بدون مدير' : 'None'}</option>
                         {members
@@ -894,9 +1178,9 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
                     <td className="py-3 text-right">
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || rowLockedForNonOwner}
                         onClick={() => void handleSaveMember(m.id)}
-                        className="px-3 py-1 rounded-lg bg-macq-navy text-white text-[11px] font-bold hover:opacity-90"
+                        className="px-3 py-1 rounded-lg bg-macq-navy text-white text-[11px] font-bold hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         {isArabic ? 'حفظ' : 'Save'}
                       </button>
@@ -960,37 +1244,46 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
               </button>
             </form>
 
-            {issuedToken && (
-              <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-1">
-                <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
-                  {isArabic ? 'رمز الدعوة (يُعرض مرة واحدة):' : 'One-time Invite Token:'}
-                </p>
-                <div className="flex items-center justify-between gap-2">
-                  <code className="text-[11px] font-mono break-all text-slate-900 dark:text-white">
-                    {issuedToken}
-                  </code>
-                  <button
-                    type="button"
-                    onClick={() => void navigator.clipboard?.writeText(issuedToken)}
-                    className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700"
-                    title="Copy token"
-                  >
-                    <Copy size={13} />
-                  </button>
+            {issuedToken && (() => {
+              const inviteUrl =
+                typeof window !== 'undefined'
+                  ? `${window.location.origin}/?invite=${issuedToken}`
+                  : `/?invite=${issuedToken}`;
+              return (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-3 space-y-1.5">
+                  <p className="text-[11px] font-bold text-amber-800 dark:text-amber-200">
+                    {isArabic
+                      ? 'رابط الدعوة القابل للمشاركة (انسخه وأرسله للعضو):'
+                      : 'Shareable Invite Link (one-click copy):'}
+                  </p>
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="text-[11px] font-mono break-all text-slate-900 dark:text-white">
+                      {inviteUrl}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void navigator.clipboard?.writeText(inviteUrl)?.catch(() => {})}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-800 dark:text-slate-200 flex-shrink-0"
+                      title={isArabic ? 'نسخ رابط الدعوة' : 'Copy invite link'}
+                    >
+                      <Copy size={13} />
+                      <span>{isArabic ? 'نسخ الرابط' : 'Copy Link'}</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            )}
+              );
+            })()}
 
             <form onSubmit={handleAcceptInvite} className="pt-3 border-t border-slate-200 dark:border-slate-700 space-y-2">
               <h3 className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
-                {isArabic ? 'قبول دعوة مساحة عمل أخرى' : 'Accept an Invite Token'}
+                {isArabic ? 'قبول دعوة عبر الرابط أو الرمز' : 'Accept an Invite Link or Token'}
               </h3>
               <div className="flex gap-2">
                 <input
                   type="text"
                   value={acceptTokenInput}
                   onChange={(e) => setAcceptTokenInput(e.target.value)}
-                  placeholder={isArabic ? 'أدخل رمز الدعوة' : 'Paste invite token'}
+                  placeholder={isArabic ? 'الصق رابط الدعوة أو الرمز' : 'Paste invite link or token'}
                   className="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs"
                 />
                 <button
@@ -1052,8 +1345,8 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
         </div>
       )}
 
-      {/* TAB 4: SSO & Group Mappings */}
-      {subTab === 'sso' && (
+      {/* TAB 4: SSO & Group Mappings (Super Admin / Platform Owner only) */}
+      {subTab === 'sso' && isPlatformAdmin && (
         <form
           onSubmit={handleSaveSso}
           className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-5 space-y-4 shadow-sm"

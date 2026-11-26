@@ -192,16 +192,28 @@ interface RawAttendanceRecord {
   dateIso?: string | null;
 }
 
-interface RawTeamAttendance {
-  employee: {
-    id: string;
-    firstName: string;
-    lastName: string;
-    jobTitle: string;
+export interface RawTeamAttendance {
+  id?: string;
+  employeeId?: string;
+  fullName?: string;
+  department?: string;
+  employee?: {
+    id?: string;
+    firstName?: string;
+    lastName?: string;
+    jobTitle?: string;
   };
-  status: string;
-  checkInTime: string | null;
-  checkOutTime: string | null;
+  user?: {
+    id?: string;
+    employeeId?: string;
+    fullName?: string;
+    department?: string;
+  };
+  status?: string;
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  firstCheckInAt?: string | null;
+  lastCheckOutAt?: string | null;
 }
 
 interface RawDirectoryEmployee {
@@ -278,26 +290,28 @@ function formatRelativeTime(value: string | Date): string {
 }
 
 function mapBalances(balances: RawLeaveBalance[]): LeaveBalance[] {
+  if (!Array.isArray(balances)) return [];
   const colors = [
     MACQUIRES_PALETTE.prussianBlue,
     MACQUIRES_PALETTE.orangePantone,
     MACQUIRES_PALETTE.indigoDye,
     MACQUIRES_PALETTE.bdazzledBlue,
   ];
-  return balances.map((balance, index) => ({
-    id: balance.id,
+  return balances.filter(Boolean).map((balance, index) => ({
+    id: balance.id || `bal-${index}`,
     title: mapLeaveType(balance.leaveType),
-    remaining: balance.remainingDays,
-    total: balance.totalDays,
+    remaining: balance.remainingDays ?? 0,
+    total: balance.totalDays ?? 0,
     unit: 'days',
     accentColor: colors[index % colors.length],
   }));
 }
 
 function mapApprovals(requests: RawLeaveRequest[]): ApprovalItem[] {
-  return requests.map((request) => {
+  if (!Array.isArray(requests)) return [];
+  return requests.filter(Boolean).map((request, index) => {
     const employeeName = request.user
-      ? `${request.user.firstName} ${request.user.lastName}`
+      ? `${request.user.firstName ?? ''} ${request.user.lastName ?? ''}`.trim() || 'Employee'
       : 'Employee';
     const leaveType = mapLeaveType(request.type);
     const status = request.status === 'APPROVED'
@@ -306,20 +320,20 @@ function mapApprovals(requests: RawLeaveRequest[]): ApprovalItem[] {
         ? 'Rejected'
         : 'Pending';
     return {
-      id: request.id,
+      id: request.id || `apr-${index}`,
       employeeName,
       role: request.user?.jobTitle || 'Employee',
       avatarInitials: deriveAvatarInitials(employeeName),
       avatarColor: MACQUIRES_PALETTE.prussianBlue,
       category: 'Time Off',
-      headline: `${request.daysCount} days`,
+      headline: `${request.daysCount ?? 1} days`,
       subHeadline: leaveType,
       status,
       stage: status === 'Pending' ? 'PENDING_MANAGER' : status.toUpperCase() as 'APPROVED' | 'REJECTED',
       leaveType,
       startDate: formatDate(request.startDate),
       endDate: formatDate(request.endDate),
-      daysCount: request.daysCount,
+      daysCount: request.daysCount ?? 1,
       notes: request.reason || undefined,
       employeeId: request.user?.employeeId,
     };
@@ -327,8 +341,10 @@ function mapApprovals(requests: RawLeaveRequest[]): ApprovalItem[] {
 }
 
 function mapAttendance(records: RawAttendanceRecord[]): AttendanceRecord[] {
+  if (!Array.isArray(records)) return [];
   const byDay = new Map<string, RawAttendanceRecord[]>();
   for (const record of records) {
+    if (!record) continue;
     const day = record.dateIso || new Date(record.timestamp).toISOString().slice(0, 10);
     const existing = byDay.get(day) || [];
     existing.push(record);
@@ -354,33 +370,55 @@ function mapAttendance(records: RawAttendanceRecord[]): AttendanceRecord[] {
   });
 }
 
-function mapTeamAttendance(records: RawTeamAttendance[]): AttendanceRecord[] {
-  return records.map((record) => ({
-    id: record.employee.id,
-    dayNumber: new Date().toLocaleDateString('en-GB', { day: '2-digit' }),
-    monthYear: new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }),
-    workingHoursLabel: record.checkInTime && record.checkOutTime ? 'Complete' : 'Active shift',
-    status: record.status === 'COMPLETED_DAY' ? 'Complete' : 'Incomplete',
-    shiftInterval: '09:00 AM - 05:00 PM',
-    clockIn: formatTime(record.checkInTime),
-    clockOut: formatTime(record.checkOutTime),
-    employeeName: `${record.employee.firstName} ${record.employee.lastName}`,
-    employeeRole: record.employee.jobTitle,
-  }));
+export function mapTeamAttendance(records: RawTeamAttendance[]): AttendanceRecord[] {
+  if (!Array.isArray(records)) return [];
+  return records.filter(Boolean).map((record, index) => {
+    const checkIn = record.checkInTime ?? record.firstCheckInAt ?? null;
+    const checkOut = record.checkOutTime ?? record.lastCheckOutAt ?? null;
+    const employeeName = record.employee
+      ? `${record.employee.firstName ?? ''} ${record.employee.lastName ?? ''}`.trim() || 'Employee'
+      : record.fullName || record.user?.fullName || 'Employee';
+    const employeeRole =
+      record.employee?.jobTitle || record.department || record.user?.department || 'Employee';
+    const id =
+      record.employee?.id ||
+      record.id ||
+      record.employeeId ||
+      record.user?.id ||
+      record.user?.employeeId ||
+      `team-${index}`;
+    const isComplete = record.status === 'COMPLETED_DAY' || Boolean(checkIn && checkOut);
+    return {
+      id,
+      dayNumber: new Date().toLocaleDateString('en-GB', { day: '2-digit' }),
+      monthYear: new Date().toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }),
+      workingHoursLabel: checkIn && checkOut ? 'Complete' : 'Active shift',
+      status: isComplete ? 'Complete' : 'Incomplete',
+      shiftInterval: '09:00 AM - 05:00 PM',
+      clockIn: formatTime(checkIn),
+      clockOut: formatTime(checkOut),
+      employeeName,
+      employeeRole,
+    };
+  });
 }
 
 function mapWhosOff(requests: RawWhosOff[]): WhosOffEntry[] {
-  return requests.map((request) => {
-    const employeeName = `${request.employee.firstName} ${request.employee.lastName}`;
+  if (!Array.isArray(requests)) return [];
+  return requests.filter(Boolean).map((request, index) => {
+    const emp = request.employee;
+    const employeeName = emp
+      ? `${emp.firstName ?? ''} ${emp.lastName ?? ''}`.trim() || 'Employee'
+      : 'Employee';
     const type = mapLeaveType(request.leaveType);
     return {
-      id: request.id || `${request.employee.id || employeeName}-${request.startDate}`,
+      id: request.id || `${emp?.id || employeeName}-${request.startDate || index}`,
       employeeName,
-      role: request.employee.jobTitle || 'Employee',
+      role: emp?.jobTitle || 'Employee',
       avatarInitials: deriveAvatarInitials(employeeName),
       avatarColor: MACQUIRES_PALETTE.prussianBlue,
       type: type === 'Remote Work' ? 'Remote Work' : type === 'Sick Day off' ? 'Sick Day off' : 'Annual Vacation',
-      durationLabel: `${request.daysCount} days`,
+      durationLabel: `${request.daysCount ?? 1} days`,
       fromDate: formatDate(request.startDate),
       toDate: formatDate(request.endDate),
       department: '—',
@@ -389,39 +427,70 @@ function mapWhosOff(requests: RawWhosOff[]): WhosOffEntry[] {
 }
 
 function mapDirectory(employees: RawDirectoryEmployee[]): DirectoryEmployee[] {
-  return employees.map((employee) => ({
-    id: employee.id,
-    name: `${employee.firstName} ${employee.lastName}`,
-    title: employee.jobTitle,
-    department: employee.department,
-    email: employee.email,
-    phone: employee.phone || '',
-    location: employee.branch?.name || 'Remote',
-    status: employee.presenceStatus === 'ON_LEAVE'
-      ? 'On Leave'
-      : employee.presenceStatus === 'PRESENT_ON_SITE'
-        ? 'In Office'
-        : 'Remote',
-    avatarInitials: deriveAvatarInitials(`${employee.firstName} ${employee.lastName}`),
-    avatarColor: MACQUIRES_PALETTE.prussianBlue,
-  }));
+  if (!Array.isArray(employees)) return [];
+  return employees.filter(Boolean).map((employee, index) => {
+    const fullName = `${employee.firstName ?? ''} ${employee.lastName ?? ''}`.trim() || 'Employee';
+    return {
+      id: employee.id || `dir-${index}`,
+      name: fullName,
+      title: employee.jobTitle || 'Employee',
+      department: employee.department || '—',
+      email: employee.email || '',
+      phone: employee.phone || '',
+      location: employee.branch?.name || 'Remote',
+      status: employee.presenceStatus === 'ON_LEAVE'
+        ? 'On Leave'
+        : employee.presenceStatus === 'PRESENT_ON_SITE'
+          ? 'In Office'
+          : 'Remote',
+      avatarInitials: deriveAvatarInitials(fullName),
+      avatarColor: MACQUIRES_PALETTE.prussianBlue,
+    };
+  });
 }
 
-function mapPayslip(payslip: RawPayslip): SalarySlip {
+function mapPayslip(payslip: RawPayslip | null | undefined): SalarySlip | null {
+  if (!payslip || !payslip.period) return null;
   const [year, month] = payslip.period.split('-');
   const monthDate = new Date(Number(year), Number(month) - 1, 1);
   return {
     id: `slip-${payslip.period}`,
     monthLabel: monthDate.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }),
     payDate: formatDate(`${payslip.period}-27`),
-    basicSalarySar: payslip.earnings.basicSalarySar,
-    housingAllowanceSar: payslip.earnings.housingAllowanceSar,
-    transportAllowanceSar: payslip.earnings.transportAllowanceSar,
+    basicSalarySar: payslip.earnings?.basicSalarySar ?? 0,
+    housingAllowanceSar: payslip.earnings?.housingAllowanceSar ?? 0,
+    transportAllowanceSar: payslip.earnings?.transportAllowanceSar ?? 0,
     overtimeSar: 0,
-    gosiDeductionSar: payslip.deductions.gosiEmployeeShareSar,
-    netSalarySar: payslip.netSalarySar,
+    gosiDeductionSar: payslip.deductions?.gosiEmployeeShareSar ?? 0,
+    netSalarySar: payslip.netSalarySar ?? 0,
     status: 'Paid',
   };
+}
+
+export function normalizeNotificationsResponse(res: unknown): {
+  notifications: NotificationItem[];
+  unreadCount: number;
+} {
+  const rawList: RawNotification[] = Array.isArray(res)
+    ? (res as RawNotification[])
+    : Array.isArray((res as { notifications?: RawNotification[] } | null)?.notifications)
+      ? (res as { notifications: RawNotification[] }).notifications
+      : [];
+  const notifications: NotificationItem[] = rawList
+    .filter((n): n is RawNotification => Boolean(n && typeof n === 'object'))
+    .map((n, index) => ({
+      id: n.id || `notif-${index}`,
+      title: n.title || 'Notification',
+      body: n.body || '',
+      timeAgo: formatRelativeTime(n.createdAt),
+      read: Boolean(n.read),
+    }));
+  const explicitUnread = (res as { unreadCount?: number } | null)?.unreadCount;
+  const unreadCount =
+    typeof explicitUnread === 'number'
+      ? explicitUnread
+      : notifications.filter((n) => !n.read).length;
+  return { notifications, unreadCount };
 }
 
 async function request<T>(
@@ -558,23 +627,22 @@ export async function loadMobileApiData(
     request<RawLeaveRequest[]>('/leaves/my-requests', {}, token),
     request<RawAttendanceRecord[]>('/attendance/my-history?limit=100', {}, token),
     request<RawDirectoryEmployee[]>('/directory', {}, token),
-    request<RawWhosOff[]>('/directory/whos-off', {}, token),
-    request<RawPayslip>('/payroll/my-payslip', {}, token),
-    canViewTeam ? request<RawLeaveRequest[]>('/leaves/pending', {}, token) : Promise.resolve([]),
-    canViewTeam ? request<RawTeamAttendance[]>('/attendance/team', {}, token) : Promise.resolve([]),
-    request<{ notifications: RawNotification[]; unreadCount: number }>('/notifications', {}, token).catch(() => ({
+    request<RawWhosOff[]>('/directory/whos-off', {}, token).catch(() => [] as RawWhosOff[]),
+    request<RawPayslip>('/payroll/my-payslip', {}, token).catch(() => null),
+    canViewTeam
+      ? request<RawLeaveRequest[]>('/leaves/pending', {}, token).catch(() => [] as RawLeaveRequest[])
+      : Promise.resolve([] as RawLeaveRequest[]),
+    canViewTeam
+      ? request<RawTeamAttendance[]>('/attendance/team', {}, token).catch(() => [] as RawTeamAttendance[])
+      : Promise.resolve([] as RawTeamAttendance[]),
+    request<unknown>('/notifications', {}, token).catch(() => ({
       notifications: [],
       unreadCount: 0,
     })),
   ]);
 
-  const notifications: NotificationItem[] = notifRes.notifications.map((n) => ({
-    id: n.id,
-    title: n.title,
-    body: n.body,
-    timeAgo: formatRelativeTime(n.createdAt),
-    read: n.read,
-  }));
+  const { notifications, unreadCount } = normalizeNotificationsResponse(notifRes);
+  const mappedSlip = mapPayslip(payslip);
 
   return {
     leaveBalances: mapBalances(balances),
@@ -583,9 +651,9 @@ export async function loadMobileApiData(
     subordinatesAttendance: mapTeamAttendance(team),
     whosOff: mapWhosOff(whosOff),
     directory: mapDirectory(directory),
-    salarySlips: [mapPayslip(payslip)],
+    salarySlips: mappedSlip ? [mappedSlip] : [],
     notifications,
-    unreadNotificationsCount: notifRes.unreadCount,
+    unreadNotificationsCount: unreadCount,
   };
 }
 
@@ -593,21 +661,8 @@ export async function fetchBackendNotifications(token: string): Promise<{
   notifications: NotificationItem[];
   unreadCount: number;
 }> {
-  const res = await request<{
-    notifications: RawNotification[];
-    unreadCount: number;
-  }>('/notifications', {}, token);
-
-  return {
-    notifications: res.notifications.map((n) => ({
-      id: n.id,
-      title: n.title,
-      body: n.body,
-      timeAgo: formatRelativeTime(n.createdAt),
-      read: n.read,
-    })),
-    unreadCount: res.unreadCount,
-  };
+  const res = await request<unknown>('/notifications', {}, token);
+  return normalizeNotificationsResponse(res);
 }
 
 export async function markNotificationAsRead(

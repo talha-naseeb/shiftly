@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminWorkspaceSummary, UserSession } from '../api/adminSession';
 import { ApiError } from '../api/client';
@@ -40,8 +40,10 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const tenantsSeqRef = useRef(0);
 
   const loadTenants = useCallback(async () => {
+    const seq = ++tenantsSeqRef.current;
     if (!session.user.isPlatformAdmin) {
       setLoading(false);
       return;
@@ -49,6 +51,7 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     setLoading(true);
     try {
       const list = await fetchPlatformWorkspaces(search, statusFilter);
+      if (tenantsSeqRef.current !== seq) return;
       setTenants(list);
       const nextDrafts: Record<
         string,
@@ -62,12 +65,15 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
       }
       setDrafts(nextDrafts);
     } catch (error) {
+      if (tenantsSeqRef.current !== seq) return;
       setBanner({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to load platform tenants.',
       });
     } finally {
-      setLoading(false);
+      if (tenantsSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [search, statusFilter, session.user.isPlatformAdmin]);
 
@@ -150,6 +156,11 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
           <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
             {isArabic ? 'إدارة المنصة والعملاء' : 'Platform Tenants & Subscriptions'}
           </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            {isArabic
+              ? 'التحكم الحصري لمالك منصة Shiftly في خطط الشركات، المقاعد، وحالة المستأجرين.'
+              : 'Shiftly platform owner control over client workspaces, subscription plans, seat allocation, and tenant status.'}
+          </p>
         </div>
         <button
           type="button"

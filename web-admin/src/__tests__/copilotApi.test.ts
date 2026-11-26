@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { apiClient } from '../api/client';
 import {
+  addChecklistTask,
   askCopilot,
+  assignShift,
   auditPayrollAnomalies,
   calculateEosb,
   listShifts,
@@ -40,5 +42,22 @@ describe('copilotApi', () => {
     });
     expect(postSpy).toHaveBeenCalledWith('/payroll/eosb/calculate', expect.objectContaining({ country: 'SA' }));
     expect(eosb.payableAward).toBe(45000);
+
+    await assignShift('user-1', 'shift-1');
+    expect(postSpy).toHaveBeenCalledWith('/attendance/shifts/assign', {
+      userId: 'user-1',
+      shiftId: 'shift-1',
+    });
+
+    await addChecklistTask('user-1', {
+      title: 'Issue access badge',
+      flow: 'ONBOARDING',
+      category: 'HR',
+    });
+    expect(postSpy).toHaveBeenCalledWith('/employees/user-1/checklist', {
+      title: 'Issue access badge',
+      flow: 'ONBOARDING',
+      category: 'HR',
+    });
   });
 });

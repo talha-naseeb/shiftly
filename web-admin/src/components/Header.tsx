@@ -293,7 +293,13 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
-      <CopilotModal open={copilotOpen} onClose={() => setCopilotOpen(false)} isArabic={isArabic} />
+      <CopilotModal
+        key={session.workspace?.id ?? 'none'}
+        workspaceId={session.workspace?.id ?? null}
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        isArabic={isArabic}
+      />
     </header>
   );
 };

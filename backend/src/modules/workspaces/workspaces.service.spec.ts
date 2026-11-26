@@ -216,4 +216,119 @@ describe('WorkspacesService', () => {
       service.updateCurrentWorkspace('ws-1', 'user-owner', { planCode: WorkspacePlanCode.ENTERPRISE }),
     ).rejects.toThrow(ForbiddenException);
   });
+
+  it('blocks non-platform owners from self-allocating ENTERPRISE or BUSINESS_GROWTH via convertPersonalToBusiness', async () => {
+    for (const planCode of [WorkspacePlanCode.ENTERPRISE, WorkspacePlanCode.BUSINESS_GROWTH]) {
+      const { prisma, service } = buildService();
+      prisma.membership.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        workspaceId: 'ws-personal',
+        userId: 'user-owner',
+        role: MembershipRole.OWNER,
+        status: MembershipStatus.ACTIVE,
+      });
+      prisma.workspace.findUnique.mockResolvedValue({
+        id: 'ws-personal',
+        type: WorkspaceType.PERSONAL,
+        planCode: WorkspacePlanCode.INDIVIDUAL_FREE,
+      });
+      prisma.user.findUnique.mockResolvedValue({ isPlatformAdmin: false });
+
+      await expect(
+        service.convertPersonalToBusiness('ws-personal', 'user-owner', {
+          name: 'Blocked Plan',
+          planCode,
+        }),
+      ).rejects.toThrow('Plan and seat allocations are managed by the Shiftly platform operator.');
+    }
+  });
+
+  it('blocks non-platform owners from exceeding default BUSINESS_STARTER seats via convertPersonalToBusiness', async () => {
+    for (const dto of [
+      { name: 'Blocked Starter Seats', planCode: WorkspacePlanCode.BUSINESS_STARTER, seatsPurchased: 11 },
+      { name: 'Blocked Omitted Plan Seats', seatsPurchased: 50 },
+    ]) {
+      const { prisma, service } = buildService();
+      prisma.membership.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        workspaceId: 'ws-personal',
+        userId: 'user-owner',
+        role: MembershipRole.OWNER,
+        status: MembershipStatus.ACTIVE,
+      });
+      prisma.workspace.findUnique.mockResolvedValue({
+        id: 'ws-personal',
+        type: WorkspaceType.PERSONAL,
+        planCode: WorkspacePlanCode.INDIVIDUAL_FREE,
+      });
+      prisma.user.findUnique.mockResolvedValue({ isPlatformAdmin: false });
+
+      await expect(
+        service.convertPersonalToBusiness('ws-personal', 'user-owner', dto),
+      ).rejects.toThrow('Plan and seat allocations are managed by the Shiftly platform operator.');
+    }
+  });
+
+  it('allows non-platform owners to convert personal workspace to BUSINESS_STARTER with <= 10 seats or omitted fields', async () => {
+    for (const [dto, expectedSeats] of [
+      [{ name: 'Self Serve Five', planCode: WorkspacePlanCode.BUSINESS_STARTER, seatsPurchased: 5 }, 5],
+      [{ name: 'Self Serve Default' }, 10],
+    ] as const) {
+      const { prisma, service } = buildService();
+      prisma.membership.findUnique.mockResolvedValue({
+        id: 'mem-owner',
+        workspaceId: 'ws-personal',
+        userId: 'user-owner',
+        role: MembershipRole.OWNER,
+        status: MembershipStatus.ACTIVE,
+      });
+      prisma.workspace.findUnique.mockResolvedValue({
+        id: 'ws-personal',
+        type: WorkspaceType.PERSONAL,
+        planCode: WorkspacePlanCode.INDIVIDUAL_FREE,
+      });
+      prisma.workspace.update.mockResolvedValue({
+        id: 'ws-personal',
+        type: WorkspaceType.BUSINESS,
+        name: dto.name,
+        planCode: WorkspacePlanCode.BUSINESS_STARTER,
+      });
+
+      const result = await service.convertPersonalToBusiness('ws-personal', 'user-owner', { ...dto });
+      expect(result.workspace.planCode).toBe(WorkspacePlanCode.BUSINESS_STARTER);
+      expect(result.entitlements.maxSeats).toBe(expectedSeats);
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    }
+  });
+
+  it('allows platform admin owners to convert personal workspace to ENTERPRISE with custom seats', async () => {
+    const { prisma, service } = buildService();
+    prisma.membership.findUnique.mockResolvedValue({
+      id: 'mem-owner',
+      workspaceId: 'ws-personal',
+      userId: 'user-platform',
+      role: MembershipRole.OWNER,
+      status: MembershipStatus.ACTIVE,
+    });
+    prisma.workspace.findUnique.mockResolvedValue({
+      id: 'ws-personal',
+      type: WorkspaceType.PERSONAL,
+      planCode: WorkspacePlanCode.INDIVIDUAL_FREE,
+    });
+    prisma.user.findUnique.mockResolvedValue({ isPlatformAdmin: true });
+    prisma.workspace.update.mockResolvedValue({
+      id: 'ws-personal',
+      type: WorkspaceType.BUSINESS,
+      name: 'Platform Enterprise',
+      planCode: WorkspacePlanCode.ENTERPRISE,
+    });
+
+    const result = await service.convertPersonalToBusiness('ws-personal', 'user-platform', {
+      name: 'Platform Enterprise',
+      planCode: WorkspacePlanCode.ENTERPRISE,
+      seatsPurchased: 500,
+    });
+    expect(result.workspace.planCode).toBe(WorkspacePlanCode.ENTERPRISE);
+    expect(result.entitlements.maxSeats).toBe(500);
+  });
 });

@@ -285,7 +285,7 @@ function MacqHRApp() {
   const colors = darkMode ? darkColors : lightColors;
   const t = TRANSLATIONS[lang] ?? TRANSLATIONS.en;
   const isRTL = lang === 'ar';
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+  const unreadNotificationsCount = (notifications ?? []).filter((n) => Boolean(n && !n.read)).length;
 
   // Consistent Hardware Back Navigation handler across all screens & modals
   useEffect(() => {

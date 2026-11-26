@@ -16,8 +16,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { Roles, UserRole } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards/roles.guard';
+import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
 import { AuthService } from '../auth/auth.service';
 import { WorkspacesService } from './workspaces.service';
 import {
@@ -57,6 +56,7 @@ export class WorkspacesController {
   }
 
   @Post()
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Create a new PERSONAL or BUSINESS workspace' })
   createWorkspace(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWorkspaceDto) {
     return this.workspacesService.createWorkspace(user.id, dto);
@@ -158,12 +158,14 @@ export class WorkspacesController {
   }
 
   @Get('current/sso')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Get active workspace SSO configuration and group mappings' })
   getSso(@CurrentUser() user: AuthenticatedUser) {
     return this.workspacesService.getSsoConfig(this.requireActiveWorkspaceId(user), user.id);
   }
 
   @Put('current/sso')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Configure Google or Microsoft SSO for the active workspace' })
   upsertSso(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpsertSsoConnectionDto) {
     return this.workspacesService.upsertSsoConfig(
@@ -174,6 +176,7 @@ export class WorkspacesController {
   }
 
   @Put('current/sso/group-mappings')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Configure SSO provider group to workspace role mappings' })
   upsertSsoGroupMappings(
     @CurrentUser() user: AuthenticatedUser,
@@ -187,8 +190,7 @@ export class WorkspacesController {
   }
 
   @Post('backfill')
-  @UseGuards(RolesGuard)
-  @Roles(UserRole.SUPER_ADMIN)
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Idempotently backfill legacy single-company data into Macquires workspace' })
   backfill() {
     return this.workspacesService.backfillDefaultWorkspace();

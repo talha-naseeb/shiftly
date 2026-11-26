@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ShieldAlert,
   Search,
@@ -79,8 +79,10 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ isArabic }) => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedLog, setSelectedLog] = useState<AuditLogItem | null>(null);
+  const loadSeqRef = useRef(0);
 
   const loadPage = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -94,9 +96,11 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ isArabic }) => {
         }),
         fetchHttpRequestLogs(50).catch(() => []),
       ]);
+      if (loadSeqRef.current !== seq) return;
       setData(response);
       setHttpLogs(httpItems);
     } catch (err) {
+      if (loadSeqRef.current !== seq) return;
       setError(
         err instanceof ApiError
           ? err.message
@@ -105,7 +109,9 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ isArabic }) => {
             : 'Unable to load system audit logs.',
       );
     } finally {
-      setLoading(false);
+      if (loadSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   }, [page, search, resource, action, isArabic]);
 

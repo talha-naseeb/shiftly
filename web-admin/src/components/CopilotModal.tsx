@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Sparkles, X, Send } from 'lucide-react';
 import { askCopilot, CopilotResponse } from '../api/copilotApi';
 
@@ -6,6 +7,7 @@ interface CopilotModalProps {
   open: boolean;
   onClose: () => void;
   isArabic: boolean;
+  workspaceId?: string | null;
 }
 
 const QUICK_PROMPTS = [
@@ -15,40 +17,79 @@ const QUICK_PROMPTS = [
   'Latest payroll run',
 ];
 
-export const CopilotModal: React.FC<CopilotModalProps> = ({ open, onClose, isArabic }) => {
+export const CopilotModal: React.FC<CopilotModalProps> = ({
+  open,
+  onClose,
+  isArabic,
+  workspaceId = null,
+}) => {
   const [question, setQuestion] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [response, setResponse] = useState<CopilotResponse | null>(null);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    setQuestion('');
+    setLoading(false);
+    setError(null);
+    setResponse(null);
+  }, [workspaceId]);
+
+  useEffect(() => {
+    if (!open) {
+      requestSeqRef.current += 1;
+      setLoading(false);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   if (!open) return null;
 
   const submit = async (q: string) => {
     const trimmed = q.trim();
     if (!trimmed) return;
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
       const res = await askCopilot(trimmed);
+      if (requestSeqRef.current !== seq) return;
       setResponse(res);
     } catch (err: any) {
+      if (requestSeqRef.current !== seq) return;
       setError(err?.message || 'Copilot request failed.');
     } finally {
-      setLoading(false);
+      if (requestSeqRef.current === seq) {
+        setLoading(false);
+      }
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2 font-bold text-slate-900 dark:text-white">
             <Sparkles size={18} className="text-macq-orange" />
-            <span>{isArabic ? 'مساعد الموارد البشرية الذكي' : 'MacqHR AI Copilot'}</span>
+            <span>{isArabic ? 'مساعد الموارد البشرية الذكي (Shiftly)' : 'Shiftly AI Copilot'}</span>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={isArabic ? 'إغلاق' : 'Close'}
             className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
           >
             <X size={18} />
@@ -61,11 +102,12 @@ export const CopilotModal: React.FC<CopilotModalProps> = ({ open, onClose, isAra
               <button
                 key={p}
                 type="button"
+                disabled={loading}
                 onClick={() => {
                   setQuestion(p);
                   void submit(p);
                 }}
-                className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-macq-orange/10 hover:text-macq-orange transition-colors"
+                className="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-macq-orange/10 hover:text-macq-orange transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {p}
               </button>
@@ -119,6 +161,7 @@ export const CopilotModal: React.FC<CopilotModalProps> = ({ open, onClose, isAra
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };

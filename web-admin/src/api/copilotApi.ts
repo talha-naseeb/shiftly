@@ -77,6 +77,22 @@ export async function createShift(payload: {
   return data;
 }
 
+export async function assignShift(
+  userId: string,
+  shiftId: string,
+  effectiveFrom?: string,
+): Promise<{ id: string; userId: string; shiftId: string; shift?: ShiftItem }> {
+  const { data } = await apiClient.post<{ id: string; userId: string; shiftId: string; shift?: ShiftItem }>(
+    '/attendance/shifts/assign',
+    {
+      userId,
+      shiftId,
+      ...(effectiveFrom ? { effectiveFrom } : {}),
+    },
+  );
+  return data;
+}
+
 export async function calculateEosb(payload: {
   country: 'SA' | 'AE';
   terminationType: 'RESIGNATION' | 'TERMINATION';
@@ -95,6 +111,21 @@ export async function auditPayrollAnomalies(runId: string): Promise<PayrollAnoma
 
 export async function getEmployeeChecklist(userId: string): Promise<ChecklistTask[]> {
   const { data } = await apiClient.get<ChecklistTask[]>(`/employees/${userId}/checklist`);
+  return data;
+}
+
+export async function addChecklistTask(
+  userId: string,
+  payload: {
+    title: string;
+    flow?: 'ONBOARDING' | 'OFFBOARDING';
+    category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE';
+  },
+): Promise<ChecklistTask> {
+  const { data } = await apiClient.post<ChecklistTask>(
+    `/employees/${userId}/checklist`,
+    payload,
+  );
   return data;
 }
 

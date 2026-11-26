@@ -33,13 +33,29 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    const isSignInAttempt = error.config?.url?.includes('/auth/admin/login');
+    const url = error.config?.url ?? '';
+    const isAuthEndpoint =
+      url.includes('/auth/admin/login') ||
+      url.includes('/auth/register') ||
+      url.includes('/auth/discover');
     const data = error.response?.data as { code?: string } | undefined;
     if (
-      !isSignInAttempt &&
+      !isAuthEndpoint &&
       (error.response?.status === 401 ||
         (error.response?.status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED'))
     ) {
+      const headers = error.config?.headers as
+        | { get?: (name: string) => unknown; Authorization?: unknown; authorization?: unknown }
+        | undefined;
+      const rawAuth =
+        typeof headers?.get === 'function'
+          ? headers.get('Authorization')
+          : (headers?.Authorization ?? headers?.authorization);
+      const reqAuth = typeof rawAuth === 'string' ? rawAuth : undefined;
+      const currentToken = getStoredAdminSession()?.token;
+      if (currentToken && reqAuth && reqAuth !== `Bearer ${currentToken}`) {
+        return Promise.reject(error);
+      }
       clearAdminSession();
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
     }

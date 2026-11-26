@@ -193,6 +193,13 @@ export class WorkspacesService {
         workspace.subscription?.seatsPurchased,
       );
       return { workspace, membership, entitlements };
+    }).catch((error: unknown) => {
+      // Two simultaneous first sign-ins race on the same (workspaceId, userId) row.
+      // The loser retries once and finds the membership the winner just created.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        return this.ensureDefaultWorkspaceAndMembership(userId);
+      }
+      throw error;
     });
   }
 
@@ -595,6 +602,22 @@ export class WorkspacesService {
 
     const baseEntitlements = getEntitlementsForPlan(targetPlan);
     const seatsPurchased = dto.seatsPurchased ?? baseEntitlements.maxSeats;
+    const defaultStarterSeats = getEntitlementsForPlan(WorkspacePlanCode.BUSINESS_STARTER).maxSeats;
+
+    if (
+      targetPlan !== WorkspacePlanCode.BUSINESS_STARTER ||
+      seatsPurchased > defaultStarterSeats
+    ) {
+      const actorUser = await this.prisma.user.findUnique({
+        where: { id: actorUserId },
+        select: { isPlatformAdmin: true },
+      });
+      if (actorUser?.isPlatformAdmin !== true) {
+        throw new ForbiddenException(
+          'Plan and seat allocations are managed by the Shiftly platform operator.',
+        );
+      }
+    }
 
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.workspace.update({
@@ -691,7 +714,7 @@ export class WorkspacesService {
         where: { id: actorUserId },
         select: { isPlatformAdmin: true },
       });
-      if (!actorUser?.isPlatformAdmin || actor.role !== MembershipRole.OWNER) {
+      if (actorUser?.isPlatformAdmin !== true || actor.role !== MembershipRole.OWNER) {
         throw new ForbiddenException(
           'Plan and seat allocations are managed by the Shiftly platform operator.',
         );

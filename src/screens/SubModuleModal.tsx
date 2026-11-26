@@ -1399,9 +1399,9 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     </Text>
                   </TouchableOpacity>
                 </View>
-                {notifications.map((n) => (
+                {(notifications ?? []).filter(Boolean).map((n, idx) => (
                   <View
-                    key={n.id}
+                    key={n.id || `notif-${idx}`}
                     style={[
                       styles.card,
                       {

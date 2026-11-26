@@ -110,8 +110,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     },
     {
       id: 'workspaces',
-      labelEn: 'Workspaces & SSO',
-      labelAr: 'مساحات العمل و SSO',
+      labelEn: session.user.isPlatformAdmin ? 'Workspaces & SSO' : 'Company & Team',
+      labelAr: session.user.isPlatformAdmin ? 'مساحات العمل و SSO' : 'إعدادات الشركة والفريق',
       icon: Layers,
     },
     ...(session.user.isPlatformAdmin
@@ -228,13 +228,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
             }`}
           />
           <span className="text-xs font-bold text-white tracking-wide truncate">
-            {isSuperAdmin
+            {session.user.isPlatformAdmin
               ? isArabic
-                ? 'مدير النظام الأعلى (Super Admin)'
-                : 'SUPER ADMIN (Owner)'
-              : isArabic
-                ? 'مسؤول الموارد البشرية (HR Admin)'
-                : 'HR ADMIN (Operations)'}
+                ? 'مالك منصة Shiftly (Super Admin)'
+                : 'SHIFTLY SUPER ADMIN'
+              : isSuperAdmin
+                ? isArabic
+                  ? 'مدير الشركة (Company Owner)'
+                  : 'COMPANY ADMIN (Owner)'
+                : isArabic
+                  ? 'مسؤول الموارد البشرية (HR Admin)'
+                  : 'HR ADMIN (Operations)'}
           </span>
         </div>
         {session.workspace && (

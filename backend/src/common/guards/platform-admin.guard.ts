@@ -11,7 +11,7 @@ export class PlatformAdminGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const user = request.user as AuthenticatedUser | undefined;
 
-    if (!user?.isPlatformAdmin) {
+    if (user?.isPlatformAdmin !== true) {
       throw new ForbiddenException('Platform operator privileges are required.');
     }
 

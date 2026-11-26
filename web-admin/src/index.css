@@ -44,3 +44,48 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(100, 116, 139, 0.45);
 }
+
+/* Prevent parent space-y-* utilities from adding top margin to full-screen modals and off-canvas drawers */
+.fixed.inset-0 {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+/* Polished custom dropdown (<select>) styling across Light/Dark & LTR/RTL */
+select {
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 0.7rem center !important;
+  background-size: 0.9rem !important;
+  padding-right: 2.2rem !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+select::-ms-expand {
+  display: none;
+}
+
+[dir="rtl"] select {
+  background-position: left 0.7rem center !important;
+  padding-right: 0.75rem !important;
+  padding-left: 2.2rem !important;
+}
+
+select:focus {
+  outline: none;
+  border-color: #FE5800 !important;
+  box-shadow: 0 0 0 2px rgba(254, 88, 0, 0.18);
+}
+
+.dark select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+}
+
+.dark select option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}

@@ -8,11 +8,6 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "primaryColor": "#002C52",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#001629"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.macquires.shiftly",
@@ -41,6 +36,17 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Allow Shiftly to verify your office geofence location during attendance."
+        }
+      ],
+      "expo-secure-store",
+      "expo-status-bar",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#001629"
         }
       ]
     ],

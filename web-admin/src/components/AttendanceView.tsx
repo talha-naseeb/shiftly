@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ShieldCheck,
   ShieldAlert,
@@ -23,7 +23,8 @@ import {
   AttendanceExceptionItem,
   RemoteWorkRequestItem,
 } from '../api/client';
-import { createShift, listShifts, ShiftItem } from '../api/copilotApi';
+import { assignShift, createShift, listShifts, ShiftItem } from '../api/copilotApi';
+import { fetchEmployees, type EmployeeApiRecord } from '../api/employeesApi';
 
 interface AttendanceViewProps {
   selectedPunch: LivePunchLog | null;
@@ -47,26 +48,59 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [shiftName, setShiftName] = useState('');
   const [shiftStart, setShiftStart] = useState('09:00');
   const [shiftEnd, setShiftEnd] = useState('17:00');
+  const [shiftEmployees, setShiftEmployees] = useState<EmployeeApiRecord[]>([]);
+  const [assignUserId, setAssignUserId] = useState('');
+  const [assignShiftId, setAssignShiftId] = useState('');
 
   // Phase 8: Exceptions & Remote Requests State
   const [exceptions, setExceptions] = useState<AttendanceExceptionItem[]>([]);
   const [remoteRequests, setRemoteRequests] = useState<RemoteWorkRequestItem[]>([]);
   const [loadingExtras, setLoadingExtras] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  const extrasSeqRef = useRef(0);
+  const shiftsSeqRef = useRef(0);
+  const employeesSeqRef = useRef(0);
 
   const loadExtras = async () => {
+    const extrasSeq = ++extrasSeqRef.current;
+    const shiftsSeq = ++shiftsSeqRef.current;
+    const employeesSeq = ++employeesSeqRef.current;
     try {
       setLoadingExtras(true);
-      const [exList, reqList] = await Promise.all([
-        fetchAttendanceExceptions(),
-        fetchPendingRemoteRequests(),
+      const [exList, reqList, shiftList, empPage] = await Promise.all([
+        fetchAttendanceExceptions().catch(() => [] as AttendanceExceptionItem[]),
+        fetchPendingRemoteRequests().catch(() => [] as RemoteWorkRequestItem[]),
+        listShifts().catch(() => [] as ShiftItem[]),
+        fetchEmployees({ status: 'ACTIVE', pageSize: 100 }).catch(() => ({
+          items: [] as EmployeeApiRecord[],
+          total: 0,
+          page: 1,
+          pageSize: 100,
+        })),
       ]);
-      setExceptions(exList);
-      setRemoteRequests(reqList);
+      if (extrasSeqRef.current === extrasSeq) {
+        setExceptions(exList);
+        setRemoteRequests(reqList);
+      }
+      if (shiftsSeqRef.current === shiftsSeq) {
+        setShifts(shiftList);
+        if (shiftList.length > 0) {
+          setAssignShiftId((prev) => (prev ? prev : shiftList[0].id));
+        }
+      }
+      if (employeesSeqRef.current === employeesSeq) {
+        const empItems = empPage.items || [];
+        setShiftEmployees(empItems);
+        if (empItems.length > 0) {
+          setAssignUserId((prev) => (prev ? prev : empItems[0].id));
+        }
+      }
     } catch {
       // Non-blocking fallback
     } finally {
-      setLoadingExtras(false);
+      if (extrasSeqRef.current === extrasSeq) {
+        setLoadingExtras(false);
+      }
     }
   };
 
@@ -196,11 +230,32 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           type="button"
           onClick={() => {
             setActiveTab('SHIFTS');
+            const shiftsSeq = ++shiftsSeqRef.current;
             void listShifts()
-              .then(setShifts)
-              .catch((err: any) =>
-                setFeedbackMsg({ text: err?.message || 'Failed to load shifts.', type: 'error' }),
-              );
+              .then((rows) => {
+                if (shiftsSeqRef.current !== shiftsSeq) return;
+                setShifts(rows);
+                if (rows.length > 0) {
+                  setAssignShiftId((prev) => (prev ? prev : rows[0].id));
+                }
+              })
+              .catch((err: any) => {
+                if (shiftsSeqRef.current !== shiftsSeq) return;
+                setFeedbackMsg({ text: err?.message || 'Failed to load shifts.', type: 'error' });
+              });
+            if (shiftEmployees.length === 0) {
+              const employeesSeq = ++employeesSeqRef.current;
+              void fetchEmployees({ status: 'ACTIVE', pageSize: 100 })
+                .then((empPage) => {
+                  if (employeesSeqRef.current !== employeesSeq) return;
+                  const items = empPage.items || [];
+                  setShiftEmployees(items);
+                  if (items.length > 0) {
+                    setAssignUserId((prev) => (prev ? prev : items[0].id));
+                  }
+                })
+                .catch(() => {});
+            }
           }}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
             activeTab === 'SHIFTS'
@@ -795,7 +850,7 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               onClick={async () => {
                 if (!shiftName.trim()) return;
                 try {
-                  await createShift({
+                  const created = await createShift({
                     name: shiftName.trim(),
                     startTime: shiftStart,
                     endTime: shiftEnd,
@@ -803,8 +858,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                     overtimeThresholdMinutes: 30,
                   });
                   setShiftName('');
-                  setShifts(await listShifts());
-                  setFeedbackMsg({ text: 'Shift created.', type: 'success' });
+                  const shiftsSeq = ++shiftsSeqRef.current;
+                  const updatedShifts = await listShifts();
+                  if (shiftsSeqRef.current === shiftsSeq) {
+                    setShifts(updatedShifts);
+                  }
+                  setAssignShiftId((prev) => (prev ? prev : created.id));
+                  setFeedbackMsg({ text: isArabic ? 'تم إنشاء الوردية.' : 'Shift created.', type: 'success' });
                 } catch (err: any) {
                   setFeedbackMsg({ text: err?.message || 'Failed to create shift.', type: 'error' });
                 }
@@ -814,6 +874,71 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
               {isArabic ? 'إضافة وردية' : 'Create Shift'}
             </button>
           </div>
+
+          {/* Assign Shift to Employee */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+            <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200">
+              {isArabic ? 'تعيين وردية لموظف' : 'Assign Shift to Employee'}
+            </h4>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={assignUserId}
+                onChange={(e) => setAssignUserId(e.target.value)}
+                aria-label={isArabic ? 'اختر الموظف' : 'Select employee'}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold min-w-[200px]"
+              >
+                <option value="">{isArabic ? 'اختر الموظف...' : 'Select employee...'}</option>
+                {shiftEmployees.map((emp) => (
+                  <option key={emp.id} value={emp.id}>
+                    {emp.firstName} {emp.lastName} ({emp.employeeId})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={assignShiftId}
+                onChange={(e) => setAssignShiftId(e.target.value)}
+                aria-label={isArabic ? 'اختر الوردية' : 'Select shift'}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold min-w-[180px]"
+              >
+                <option value="">{isArabic ? 'اختر الوردية...' : 'Select shift...'}</option>
+                {shifts.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.startTime}–{s.endTime})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!assignUserId || !assignShiftId}
+                onClick={async () => {
+                  if (!assignUserId || !assignShiftId) return;
+                  try {
+                    await assignShift(assignUserId, assignShiftId);
+                    const shiftsSeq = ++shiftsSeqRef.current;
+                    const updatedShifts = await listShifts();
+                    if (shiftsSeqRef.current === shiftsSeq) {
+                      setShifts(updatedShifts);
+                    }
+                    setFeedbackMsg({
+                      text: isArabic
+                        ? 'تم تعيين الوردية للموظف بنجاح.'
+                        : 'Shift assigned to employee.',
+                      type: 'success',
+                    });
+                  } catch (err: any) {
+                    setFeedbackMsg({
+                      text: err?.message || 'Failed to assign shift.',
+                      type: 'error',
+                    });
+                  }
+                }}
+                className="px-4 py-1.5 rounded-xl bg-macq-navy text-white text-xs font-bold disabled:opacity-40"
+              >
+                {isArabic ? 'تعيين الوردية' : 'Assign Shift'}
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
             {shifts.map((s) => (
               <div key={s.id} className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 text-xs space-y-1">
@@ -822,7 +947,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                   {s.isDefault && <span className="text-macq-orange">Default</span>}
                 </div>
                 <div className="text-slate-500">{s.startTime} – {s.endTime}</div>
-                <div className="text-slate-400">Grace: {s.graceMinutes}m · OT: {s.overtimeThresholdMinutes}m</div>
+                <div className="text-slate-400">
+                  Grace: {s.graceMinutes}m · OT: {s.overtimeThresholdMinutes}m
+                  {typeof s._count?.assignments === 'number' ? ` · ${s._count.assignments} assigned` : ''}
+                </div>
               </div>
             ))}
           </div>

@@ -77,7 +77,11 @@ import {
   isSaudiWeekend,
   LEAVE_TYPES,
 } from '../utils/leaveCalculator';
-import { validateMobileClaimSubmission } from '../services/backendApi';
+import {
+  mapTeamAttendance,
+  normalizeNotificationsResponse,
+  validateMobileClaimSubmission,
+} from '../services/backendApi';
 
 // Lightweight zero-dependency test harness compatible with strict TypeScript & Node
 let passedCount = 0;
@@ -1523,6 +1527,40 @@ describeSuite('Phase 13: Multi-Tenant Workspaces, Seat Metering & Invite Validat
     assertEqual(validateWorkspaceCreationInput({ type: 'BUSINESS', name: 'Nova Labs' }).valid, true);
     assertEqual(validateInviteTokenInput('short').valid, false);
     assertEqual(validateInviteTokenInput('1234567890abcdef').valid, true);
+  });
+
+  itCase('TC-P16.1: Null-safely maps flat and nested team attendance and notifications payloads', () => {
+    const teamMapped = mapTeamAttendance([
+      {
+        employeeId: 'MACQ-001',
+        fullName: 'Sara Al-Otaibi',
+        department: 'Human Resources',
+        status: 'VERIFIED',
+        firstCheckInAt: '2026-11-25T06:00:00.000Z',
+        lastCheckOutAt: null,
+      },
+      undefined as any,
+    ]);
+    assertEqual(teamMapped.length, 1);
+    assertEqual(teamMapped[0].id, 'MACQ-001');
+    assertEqual(teamMapped[0].employeeName, 'Sara Al-Otaibi');
+
+    const notifWrapped = normalizeNotificationsResponse({
+      notifications: [
+        undefined,
+        { id: 'n-1', title: 'Shift Reminder', body: 'Clock in pending', read: false, createdAt: new Date().toISOString() },
+      ],
+    });
+    assertEqual(notifWrapped.notifications.length, 1);
+    assertEqual(notifWrapped.notifications[0].id, 'n-1');
+    assertEqual(notifWrapped.unreadCount, 1);
+
+    const notifArray = normalizeNotificationsResponse([
+      { title: 'Unwrapped Notice', body: 'Test', read: true, createdAt: new Date().toISOString() },
+    ]);
+    assertEqual(notifArray.notifications.length, 1);
+    assertEqual(notifArray.notifications[0].id, 'notif-0');
+    assertEqual(notifArray.unreadCount, 0);
   });
 });
 

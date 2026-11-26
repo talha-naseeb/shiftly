@@ -111,6 +111,8 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
           lastName: draft.lastName.trim(),
           jobTitle: draft.jobTitle.trim(),
           department: draft.department.trim(),
+          isSaudi: draft.isSaudi,
+          isRemoteAllowed,
         });
         await onSaved();
       } else {
@@ -388,21 +390,19 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
           </div>
 
           <div className="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-macq-borderDark/60 px-4 py-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={draft.isSaudi}
-                disabled={isEdit}
                 onChange={(event) => setField('isSaudi', event.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 accent-macq-orange"
               />
               {isArabic ? 'مواطن سعودي (يُطبق التأمينات)' : 'Saudi citizen (GOSI applies)'}
             </label>
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
               <input
                 type="checkbox"
                 checked={isRemoteAllowed}
-                disabled={isEdit}
                 onChange={(event) => setIsRemoteAllowed(event.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 accent-macq-orange"
               />
@@ -411,8 +411,8 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
             {isEdit && (
               <p className="text-[10px] text-slate-500 dark:text-slate-400">
                 {isArabic
-                  ? 'الجنسية والراتب والفرع والحالة عن بُعد تُعدّل من خلال تغيير التوظيف.'
-                  : 'Nationality, pay, branch and remote eligibility are changed from Employment change.'}
+                  ? 'الراتب والفرع والمدير تُعدّل من خلال تغيير التوظيف.'
+                  : 'Salary, branch, and reporting manager are changed from Employment change.'}
               </p>
             )}
           </div>

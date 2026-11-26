@@ -22,6 +22,7 @@ import { EmploymentChangeDrawer } from './EmploymentChangeDrawer';
 import { DeactivateEmployeeDialog } from './DeactivateEmployeeDialog';
 import { TemporaryPasswordModal } from './TemporaryPasswordModal';
 import {
+  addChecklistTask,
   ChecklistTask,
   getEmployeeChecklist,
   toggleChecklistTask,
@@ -88,8 +89,13 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [checklistTarget, setChecklistTarget] = useState<AdminEmployee | null>(null);
   const [checklistTasks, setChecklistTasks] = useState<ChecklistTask[]>([]);
   const [checklistError, setChecklistError] = useState<string | null>(null);
+  const [checklistLoading, setChecklistLoading] = useState(false);
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [newTaskFlow, setNewTaskFlow] = useState<'ONBOARDING' | 'OFFBOARDING'>('ONBOARDING');
+  const [addingChecklistTask, setAddingChecklistTask] = useState(false);
   // Guards against a slow count landing after the dialog closed or moved on.
   const pendingApprovalsRequest = useRef(0);
+  const checklistRequestSeqRef = useRef(0);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -192,6 +198,38 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const afterMutation = async () => {
     closeOverlay();
     await refresh();
+  };
+
+  const openChecklist = async (employee: AdminEmployee) => {
+    const seq = ++checklistRequestSeqRef.current;
+    setChecklistTarget(employee);
+    setChecklistTasks([]);
+    setNewTaskTitle('');
+    setNewTaskFlow('ONBOARDING');
+    setChecklistError(null);
+    setActionError(null);
+    setChecklistLoading(true);
+    setAddingChecklistTask(false);
+    try {
+      const tasks = await getEmployeeChecklist(employee.id);
+      if (checklistRequestSeqRef.current !== seq) return;
+      setChecklistTasks((prev) => {
+        if (prev.length === 0) return tasks;
+        const prevById = new Map(prev.map((t) => [t.id, t]));
+        const serverIds = new Set(tasks.map((t) => t.id));
+        return [
+          ...tasks.map((t) => prevById.get(t.id) ?? t),
+          ...prev.filter((t) => !serverIds.has(t.id)),
+        ];
+      });
+    } catch (err: any) {
+      if (checklistRequestSeqRef.current !== seq) return;
+      setChecklistError(err?.message || 'Failed to load checklist.');
+    } finally {
+      if (checklistRequestSeqRef.current === seq) {
+        setChecklistLoading(false);
+      }
+    }
   };
 
   const handleResetPassword = async (employee: AdminEmployee) => {
@@ -469,7 +507,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 </span>
               </div>
 
-              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-end gap-1.5">
+              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap items-center justify-end gap-1.5">
                 <button
                   type="button"
                   onClick={() => {
@@ -491,6 +529,15 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 >
                   <ArrowRightLeft size={13} />
                   <span>{isArabic ? 'التوظيف' : 'Change'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openChecklist(employee)}
+                  aria-label={isArabic ? `قائمة مهام ${employee.name}` : `Checklist for ${employee.name}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                >
+                  <ClipboardCheck size={13} />
+                  <span>{isArabic ? 'المهام' : 'Checklist'}</span>
                 </button>
                 <button
                   type="button"
@@ -681,15 +728,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={async () => {
-                          setChecklistTarget(employee);
-                          setChecklistError(null);
-                          try {
-                            setChecklistTasks(await getEmployeeChecklist(employee.id));
-                          } catch (err: any) {
-                            setChecklistError(err?.message || 'Failed to load checklist.');
-                          }
-                        }}
+                        onClick={() => void openChecklist(employee)}
                         title={isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding Checklist'}
                         className={ROW_ACTION_CLASS}
                       >
@@ -833,14 +872,81 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={() => setChecklistTarget(null)}
+                onClick={() => {
+                  checklistRequestSeqRef.current += 1;
+                  setChecklistTarget(null);
+                  setChecklistTasks([]);
+                  setNewTaskTitle('');
+                  setNewTaskFlow('ONBOARDING');
+                  setChecklistError(null);
+                  setActionError(null);
+                  setChecklistLoading(false);
+                  setAddingChecklistTask(false);
+                }}
                 className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
               >
                 {isArabic ? 'إغلاق' : 'Close'}
               </button>
             </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (addingChecklistTask || newTaskTitle.trim().length < 2) return;
+                const seq = checklistRequestSeqRef.current;
+                const targetId = checklistTarget.id;
+                setAddingChecklistTask(true);
+                setChecklistError(null);
+                try {
+                  const created = await addChecklistTask(targetId, {
+                    title: newTaskTitle.trim(),
+                    flow: newTaskFlow,
+                    category: 'HR',
+                  });
+                  if (checklistRequestSeqRef.current !== seq) return;
+                  setChecklistTasks((prev) => [...prev.filter((t) => t.id !== created.id), created]);
+                  setNewTaskTitle('');
+                } catch (err: any) {
+                  if (checklistRequestSeqRef.current !== seq) return;
+                  setChecklistError(err?.message || 'Failed to add checklist task.');
+                } finally {
+                  if (checklistRequestSeqRef.current === seq) {
+                    setAddingChecklistTask(false);
+                  }
+                }
+              }}
+              className="flex flex-wrap items-center gap-2 pt-1"
+            >
+              <input
+                type="text"
+                value={newTaskTitle}
+                onChange={(e) => setNewTaskTitle(e.target.value)}
+                placeholder={isArabic ? 'إضافة مهمة جديدة...' : 'New task title...'}
+                className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+              />
+              <select
+                value={newTaskFlow}
+                onChange={(e) => setNewTaskFlow(e.target.value as 'ONBOARDING' | 'OFFBOARDING')}
+                aria-label={isArabic ? 'نوع المسار' : 'Checklist flow'}
+                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200"
+              >
+                <option value="ONBOARDING">ONBOARDING</option>
+                <option value="OFFBOARDING">OFFBOARDING</option>
+              </select>
+              <button
+                type="submit"
+                disabled={addingChecklistTask || newTaskTitle.trim().length < 2}
+                className="px-3 py-1.5 rounded-xl bg-macq-orange text-white text-xs font-bold disabled:opacity-40"
+              >
+                + {isArabic ? 'إضافة' : 'Add Task'}
+              </button>
+            </form>
             {checklistError && <p className="text-xs text-rose-500">{checklistError}</p>}
-            {checklistTasks.length === 0 && !checklistError && (
+            {checklistLoading && (
+              <p className="text-xs text-slate-500">
+                {isArabic ? 'جاري تحميل المهام...' : 'Loading checklist...'}
+              </p>
+            )}
+            {!checklistLoading && checklistTasks.length === 0 && !checklistError && (
               <p className="text-xs text-slate-500">
                 {isArabic ? 'لا توجد مهام مسجلة.' : 'No checklist tasks found.'}
               </p>
@@ -856,13 +962,17 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       type="checkbox"
                       checked={task.status === 'DONE'}
                       onChange={async () => {
+                        const seq = checklistRequestSeqRef.current;
+                        const targetId = checklistTarget.id;
                         const next = task.status === 'DONE' ? 'PENDING' : 'DONE';
                         try {
-                          const updated = await toggleChecklistTask(checklistTarget.id, task.id, next);
+                          const updated = await toggleChecklistTask(targetId, task.id, next);
+                          if (checklistRequestSeqRef.current !== seq) return;
                           setChecklistTasks((prev) =>
                             prev.map((t) => (t.id === updated.id ? updated : t)),
                           );
                         } catch (err: any) {
+                          if (checklistRequestSeqRef.current !== seq) return;
                           setChecklistError(err?.message || 'Failed to update task.');
                         }
                       }}

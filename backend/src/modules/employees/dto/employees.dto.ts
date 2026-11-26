@@ -177,6 +177,16 @@ export class UpdateEmployeeDto {
   @IsString()
   @IsOptional()
   departmentAr?: string;
+
+  @ApiPropertyOptional({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  isSaudi?: boolean;
+
+  @ApiPropertyOptional({ example: true })
+  @IsBoolean()
+  @IsOptional()
+  isRemoteAllowed?: boolean;
 }
 
 export class EmploymentStatusDto {

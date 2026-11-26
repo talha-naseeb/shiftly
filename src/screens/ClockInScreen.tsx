@@ -764,7 +764,7 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   contentContainer: {
-    paddingBottom: 110,
+    paddingBottom: 168,
   },
   mapContainer: {
     height: 225,
@@ -917,6 +917,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: 18,
     gap: 10,
+    marginBottom: 12,
   },
   secondaryBtn: {
     flex: 1,

@@ -63,6 +63,7 @@ The detailed modules, rules, risks, and decisions are in the [PRD](docs/prd/READ
 | **13** | Multi-tenant SaaS workspaces | Account model D1–D5 | Upgrade single-company MacqHR into multi-tenant B2B SaaS (`Workspace`, `Membership`, per-tenant SSO, seat limits & invites) | G8 | `[x]` Approved at G8 (`2919544`) |
 | **14** | Platform Super Admin control plane | Platform admin separation | Separate platform-level workspace/tenant management (`PlatformWorkspacesView`, `PlatformAdminGuard`, `/api/platform/workspaces`) from client workspaces | G9 | `[/]` Implemented & `verify:all` green on `development`; Gate G9 manual sign-off pending |
 | **15** | ZenHR+ Enterprise & AI Copilot | Stage A+B+C roadmap | Prod Swagger lock, seat-limit enforcement on hire/reactivate, Shifts & OT, KSA+UAE EOSB/GOSI/GPSSA, Onboarding/Offboarding checklists, Payroll Anomaly Guard, AI HR Copilot & Web Admin UI | G10 | `[/]` Implemented & `verify:all` green on `development`; Gate G10 manual sign-off pending |
+| **16** | Three-Tier Surface Separation & QA Polish | 3-Tier SaaS UX & QA Audit | Separate Client Mobile App, Client Company Web Admin (Macquires HR), and Shiftly Owner Super Admin Console; resolve QA browser-audit gaps (dropdowns, checklist/shift UI actions, mobile notifications & FAB overlap, env routing) | G11 | `[ ]` Planned & in progress on `development` |
 
 ---
 

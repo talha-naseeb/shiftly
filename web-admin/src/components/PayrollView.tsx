@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -60,6 +60,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [documents, setDocuments] = useState<AdminDocumentRecord[]>([]);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [auditingAnomaly, setAuditingAnomaly] = useState(false);
   const [anomalyReport, setAnomalyReport] = useState<PayrollAnomalyReport | null>(null);
   const [eosbCountry, setEosbCountry] = useState<'SA' | 'AE'>('SA');
   const [eosbTermType, setEosbTermType] = useState<'TERMINATION' | 'RESIGNATION'>('TERMINATION');
@@ -67,22 +68,35 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [eosbTotal, setEosbTotal] = useState('10000');
   const [eosbYears, setEosbYears] = useState('5');
   const [eosbResult, setEosbResult] = useState<EosbResult | null>(null);
+  const runsSeqRef = useRef(0);
+  const auditSeqRef = useRef(0);
+
+  const upsertRunRecord = (record: PayrollRunRecord | null | undefined) => {
+    if (!record || !record.id) return;
+    setRuns((prev) => {
+      const idx = prev.findIndex((r) => r.id === record.id || r.period === record.period);
+      if (idx === -1) return [record, ...prev];
+      const next = [...prev];
+      next[idx] = record;
+      return next;
+    });
+  };
 
   const loadPhase11Data = async () => {
-    try {
-      const [runList, intData, claimList, docList] = await Promise.all([
-        fetchPayrollRuns(),
-        fetchIntegrationConfigs(),
-        fetchAdminClaims().catch(() => []),
-        fetchAdminDocuments().catch(() => []),
-      ]);
+    const seq = ++runsSeqRef.current;
+    const [runList, intData, claimList, docList] = await Promise.all([
+      fetchPayrollRuns().catch(() => null),
+      fetchIntegrationConfigs().catch(() => ({ configs: [] as IntegrationConfigItem[], outboxSummary: [] })),
+      fetchAdminClaims().catch(() => [] as AdminClaimRecord[]),
+      fetchAdminDocuments().catch(() => [] as AdminDocumentRecord[]),
+    ]);
+    if (runsSeqRef.current !== seq) return;
+    if (Array.isArray(runList)) {
       setRuns(runList);
-      setIntegrations(intData.configs || []);
-      setClaims(claimList);
-      setDocuments(docList);
-    } catch {
-      // Non-fatal in offline/unit-test environments
     }
+    setIntegrations(intData.configs || []);
+    setClaims(claimList);
+    setDocuments(docList);
   };
 
   useEffect(() => {
@@ -115,11 +129,15 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         }));
 
   const handlePrepare = async () => {
+    if (!selectedPeriod) return;
+    runsSeqRef.current += 1;
     setBusyAction(true);
     setStatusBanner(null);
     try {
-      await preparePayrollRunApi(selectedPeriod);
+      const prepared = await preparePayrollRunApi(selectedPeriod);
+      upsertRunRecord(prepared);
       await loadPhase11Data();
+      upsertRunRecord(prepared);
       setStatusBanner(
         isArabic
           ? `تم إعداد مسير الرواتب للفترة ${selectedPeriod} بنجاح.`
@@ -134,11 +152,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
   const handleReview = async () => {
     if (!activeRun) return;
+    runsSeqRef.current += 1;
     setBusyAction(true);
     setStatusBanner(null);
     try {
-      await reviewPayrollRunApi(activeRun.id);
+      const reviewed = await reviewPayrollRunApi(activeRun.id);
+      upsertRunRecord(reviewed);
       await loadPhase11Data();
+      upsertRunRecord(reviewed);
       setStatusBanner(
         isArabic
           ? `تمت مراجعة مسير الرواتب للفترة ${selectedPeriod}.`
@@ -153,11 +174,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
   const handleLock = async () => {
     if (!activeRun) return;
+    runsSeqRef.current += 1;
     setBusyAction(true);
     setStatusBanner(null);
     try {
-      await lockPayrollRunApi(activeRun.id);
+      const locked = await lockPayrollRunApi(activeRun.id);
+      upsertRunRecord(locked);
       await loadPhase11Data();
+      upsertRunRecord(locked);
       setStatusBanner(
         isArabic
           ? `تم قفل واعتماد مسير الرواتب للفترة ${selectedPeriod} نهائياً.`
@@ -287,12 +311,17 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             type="month"
             aria-label="Payroll Period"
             value={selectedPeriod}
-            onChange={(e) => setSelectedPeriod(e.target.value)}
+            onChange={(e) => {
+              auditSeqRef.current += 1;
+              setAuditingAnomaly(false);
+              setSelectedPeriod(e.target.value);
+              setAnomalyReport(null);
+            }}
             className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-zinc-700 bg-slate-50 dark:bg-zinc-900 text-xs font-mono text-slate-900 dark:text-white"
           />
           <button
             type="button"
-            disabled={busyAction || activeRun?.status === 'LOCKED'}
+            disabled={busyAction || !selectedPeriod || activeRun?.status === 'LOCKED'}
             onClick={handlePrepare}
             className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold disabled:opacity-40"
           >
@@ -628,12 +657,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await decideAdminClaim(
-                                claim.id,
-                                'APPROVED',
-                                'Approved in HR Admin Console',
-                              );
-                              await loadPhase11Data();
+                              try {
+                                await decideAdminClaim(
+                                  claim.id,
+                                  'APPROVED',
+                                  'Approved in HR Admin Console',
+                                );
+                                await loadPhase11Data();
+                              } catch (err: any) {
+                                setStatusBanner(err?.message || 'Failed to approve claim.');
+                              }
                             }}
                             className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
                           >
@@ -642,12 +675,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await decideAdminClaim(
-                                claim.id,
-                                'REJECTED',
-                                'Rejected in HR Admin Console',
-                              );
-                              await loadPhase11Data();
+                              try {
+                                await decideAdminClaim(
+                                  claim.id,
+                                  'REJECTED',
+                                  'Rejected in HR Admin Console',
+                                );
+                                await loadPhase11Data();
+                              } catch (err: any) {
+                                setStatusBanner(err?.message || 'Failed to reject claim.');
+                              }
                             }}
                             className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
                           >
@@ -682,10 +719,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           <button
             type="button"
             onClick={async () => {
-              const res = await sendDocumentExpiryReminders(60);
-              setStatusBanner(
-                `Dispatched ${res.remindersSent} document expiry reminder(s) for documents expiring within 60 days.`,
-              );
+              try {
+                const res = await sendDocumentExpiryReminders(60);
+                setStatusBanner(
+                  `Dispatched ${res.remindersSent} document expiry reminder(s) for documents expiring within 60 days.`,
+                );
+              } catch (err: any) {
+                setStatusBanner(err?.message || 'Failed to send expiry reminders.');
+              }
             }}
             className="px-3 py-1.5 rounded-lg bg-macq-navy hover:bg-slate-800 text-white text-xs font-bold"
           >
@@ -747,12 +788,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await verifyAdminDocument(
-                                doc.id,
-                                'VERIFIED',
-                                'Verified by HR Admin',
-                              );
-                              await loadPhase11Data();
+                              try {
+                                await verifyAdminDocument(
+                                  doc.id,
+                                  'VERIFIED',
+                                  'Verified by HR Admin',
+                                );
+                                await loadPhase11Data();
+                              } catch (err: any) {
+                                setStatusBanner(err?.message || 'Failed to verify document.');
+                              }
                             }}
                             className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold"
                           >
@@ -761,12 +806,16 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              await verifyAdminDocument(
-                                doc.id,
-                                'REJECTED',
-                                'Please upload a clearer scan',
-                              );
-                              await loadPhase11Data();
+                              try {
+                                await verifyAdminDocument(
+                                  doc.id,
+                                  'REJECTED',
+                                  'Please upload a clearer scan',
+                                );
+                                await loadPhase11Data();
+                              } catch (err: any) {
+                                setStatusBanner(err?.message || 'Failed to reject document.');
+                              }
                             }}
                             className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold"
                           >
@@ -792,17 +841,25 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
             </h3>
             <button
               type="button"
-              disabled={!activeRun || busyAction}
+              disabled={!activeRun || busyAction || auditingAnomaly}
               onClick={async () => {
                 if (!activeRun) return;
-                setBusyAction(true);
+                const seq = ++auditSeqRef.current;
+                setAuditingAnomaly(true);
                 setStatusBanner(null);
                 try {
-                  setAnomalyReport(await auditPayrollAnomalies(activeRun.id));
+                  const report = await auditPayrollAnomalies(activeRun.id);
+                  if (auditSeqRef.current === seq) {
+                    setAnomalyReport(report);
+                  }
                 } catch (err: any) {
-                  setStatusBanner(err?.message || 'Failed to run payroll anomaly audit.');
+                  if (auditSeqRef.current === seq) {
+                    setStatusBanner(err?.message || 'Failed to run payroll anomaly audit.');
+                  }
                 } finally {
-                  setBusyAction(false);
+                  if (auditSeqRef.current === seq) {
+                    setAuditingAnomaly(false);
+                  }
                 }
               }}
               className="px-3 py-1.5 rounded-lg bg-macq-orange text-white text-xs font-bold disabled:opacity-40"
