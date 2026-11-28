@@ -80,6 +80,14 @@ import {
   LEAVE_TYPES,
 } from '../utils/leaveCalculator';
 import {
+  clearToasts,
+  dismissToast,
+  showToast,
+  showSuccess,
+  subscribeToToasts,
+  type ToastMessage,
+} from '../services/toastBus';
+import {
   mapChecklistTasks,
   mapTeamAttendance,
   normalizeNotificationsResponse,
@@ -1571,6 +1579,64 @@ describeSuite('Phase 13: Multi-Tenant Workspaces, Seat Metering & Invite Validat
     assertEqual(notifArray.unreadCount, 0);
   });
 });
+describeSuite('Mobile toast bus', () => {
+  itCase('keeps the newest three toasts in push order', () => {
+    clearToasts();
+    const seen: ToastMessage[][] = [];
+    const unsubscribe = subscribeToToasts((next) => seen.push(next));
+
+    showToast('first', 'info', 0);
+    showToast('second', 'success', 0);
+    showToast('third', 'warning', 0);
+    showToast('fourth', 'error', 0);
+
+    assertEqual(seen[seen.length - 1].map((toast) => toast.message).join(','), 'second,third,fourth');
+    unsubscribe();
+    clearToasts();
+  });
+
+  itCase('dismiss removes one toast and leaves the rest', () => {
+    clearToasts();
+    const id = showToast('transient', 'error', 0);
+    showToast('staying', 'success', 0);
+    dismissToast(id);
+
+    const snapshot: ToastMessage[] = [];
+    const unsubscribe = subscribeToToasts((next) => snapshot.push(...next));
+    assertEqual(snapshot.length, 1);
+    assertEqual(snapshot[0].message, 'staying');
+    unsubscribe();
+    clearToasts();
+  });
+
+  itCase('a detached subscriber stops receiving pushes but the bus keeps state', () => {
+    clearToasts();
+    let pushes = 0;
+    const unsubscribe = subscribeToToasts(() => {
+      pushes += 1;
+    });
+    unsubscribe();
+    showSuccess('after unsubscribe');
+    assertEqual(pushes, 1);
+    clearToasts();
+  });
+
+  itCase('clearToasts empties the queue for live subscribers', () => {
+    clearToasts();
+    let latest: ToastMessage[] = [];
+    const unsubscribe = subscribeToToasts((next) => {
+      latest = next;
+    });
+    showToast('signed-in feedback', 'success', 0);
+    assertEqual(latest.length, 1);
+
+    // Sign-out must not carry the previous user's feedback to the login screen.
+    clearToasts();
+    assertEqual(latest.length, 0);
+    unsubscribe();
+  });
+});
+
 describeSuite('Mobile checklist mapping', () => {
   itCase('maps backend checklist rows to the mobile task shape', () => {
     const rows = [

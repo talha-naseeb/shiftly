@@ -31,6 +31,8 @@ import {
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ShiftlyLogo } from './src/components/ShiftlyLogo';
 import { NotchedBottomBar } from './src/components/NotchedBottomBar';
+import { ToastHost } from './src/components/ToastHost';
+import { clearToasts, showError, showSuccess } from './src/services/toastBus';
 import { AdminOrgPanelModal } from './src/components/AdminOrgPanelModal';
 import { WorkspaceModal } from './src/components/WorkspaceModal';
 import { resolveWorkspaceDisplayRole } from './src/services/workspaceService';
@@ -424,17 +426,23 @@ function MacqHRApp() {
       try {
         await decideLeaveToBackend(authToken, id, decision === 'Approved' ? 'APPROVED' : 'REJECTED');
         await refreshMobileApiData(authToken, userRole);
+        showSuccess(
+          decision === 'Approved'
+            ? lang === 'ar'
+              ? 'تمت الموافقة على الطلب.'
+              : 'Request approved.'
+            : lang === 'ar'
+              ? 'تم رفض الطلب.'
+              : 'Request rejected.'
+        );
       } catch (error) {
-        setNotifications((prev) => [
-          {
-            id: `approval-error-${Date.now()}`,
-            title: 'Approval was not saved',
-            body: error instanceof Error ? error.message : 'Please try again.',
-            timeAgo: 'Just now',
-            read: false,
-          },
-          ...prev,
-        ]);
+        showError(
+          error instanceof Error
+            ? error.message
+            : lang === 'ar'
+              ? 'تعذر حفظ القرار. حاول مجددًا.'
+              : 'Approval was not saved. Please try again.'
+        );
       }
       return;
     }
@@ -616,17 +624,19 @@ function MacqHRApp() {
           attachmentUrl: payload.attachmentUrl,
         });
         await refreshMobileApiData(authToken, userRole);
+        showSuccess(
+          lang === 'ar'
+            ? 'تم إرسال طلب الإجازة للمراجعة.'
+            : 'Leave request sent for approval.'
+        );
       } catch (error) {
-        setNotifications((prev) => [
-          {
-            id: `leave-error-${Date.now()}`,
-            title: 'Leave request was not submitted',
-            body: error instanceof Error ? error.message : 'Please try again.',
-            timeAgo: 'Just now',
-            read: false,
-          },
-          ...prev,
-        ]);
+        showError(
+          error instanceof Error
+            ? error.message
+            : lang === 'ar'
+              ? 'تعذر إرسال طلب الإجازة. حاول مجددًا.'
+              : 'Leave request was not submitted. Please try again.'
+        );
         return;
       }
     }
@@ -730,6 +740,7 @@ function MacqHRApp() {
   };
 
   const handleLogout = () => {
+    clearToasts();
     setIsAuthenticated(false);
     setAuthSession(null);
     setAuthToken(null);
@@ -1113,6 +1124,8 @@ function MacqHRApp() {
             }}
           />
         </SafeAreaView>
+
+        <ToastHost colors={colors} isRTL={isRTL} />
       </View>
     </SafeAreaProvider>
   );
