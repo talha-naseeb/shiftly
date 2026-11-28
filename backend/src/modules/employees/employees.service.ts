@@ -718,23 +718,25 @@ export class EmployeesService {
     return { temporaryPassword, emailNotificationDispatched: true };
   }
 
-  async getChecklist(userId: string, actor: AuthenticatedUser) {
-    await this.ensureEmployeeExists(userId);
+  // A checklist is tenant data: a foreign workspace must get 404 rather than an
+  // empty 200 (which confirms the employee exists) or a cross-tenant write.
+  private async requireChecklistScope(
+    userId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const workspaceId = this.requireWorkspaceId(actor.workspaceId);
     const isHr = actor.role === 'HR_ADMIN' || actor.role === 'SUPER_ADMIN';
     if (!isHr && actor.id !== userId) {
       throw new ForbiddenException('You can only view your own checklist.');
     }
-    // HR viewing someone else's checklist must be workspace-scoped
-    // (fail closed without a workspace context); own checklist is userId-bound.
-    const checklistWorkspace =
-      isHr && actor.id !== userId
-        ? { workspaceId: this.requireWorkspaceId(actor.workspaceId) }
-        : {};
+    await this.assertUserInWorkspace(userId, workspaceId);
+    return workspaceId;
+  }
+
+  async getChecklist(userId: string, actor: AuthenticatedUser) {
+    const workspaceId = await this.requireChecklistScope(userId, actor);
     return this.prisma.onboardingTask.findMany({
-      where: {
-        userId,
-        ...checklistWorkspace,
-      },
+      where: { userId, workspaceId },
       orderBy: [{ flow: 'asc' }, { createdAt: 'asc' }],
     });
   }
@@ -744,10 +746,10 @@ export class EmployeesService {
     dto: { flow?: 'ONBOARDING' | 'OFFBOARDING'; title: string; category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE' },
     actor: AuthenticatedUser,
   ) {
-    await this.ensureEmployeeExists(userId);
+    const workspaceId = await this.requireChecklistScope(userId, actor);
     return this.prisma.onboardingTask.create({
       data: {
-        workspaceId: actor.workspaceId ?? null,
+        workspaceId,
         userId,
         flow: dto.flow ?? 'ONBOARDING',
         title: dto.title.trim(),
@@ -762,8 +764,9 @@ export class EmployeesService {
     status: 'PENDING' | 'DONE',
     actor: AuthenticatedUser,
   ) {
+    const workspaceId = await this.requireChecklistScope(userId, actor);
     const task = await this.prisma.onboardingTask.findFirst({
-      where: { id: taskId, userId },
+      where: { id: taskId, userId, workspaceId },
     });
     if (!task) {
       throw new NotFoundException('Checklist task not found.');
