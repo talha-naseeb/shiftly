@@ -137,12 +137,25 @@ export class ApiError extends Error {
   }
 }
 
+export const SERVICE_UNAVAILABLE_MESSAGE =
+  'The service is temporarily unavailable. Please try again in a moment.';
+
 function getApiMessage(error: unknown): string {
   if (error instanceof AxiosError) {
+    const status = error.response?.status;
     const message = error.response?.data?.message;
-    return Array.isArray(message)
-      ? message.join(', ')
-      : message || 'The server could not complete this request.';
+    const text = Array.isArray(message) ? message.join(', ') : message;
+    // Never surface a raw internal error on screen (Prisma invocation text,
+    // stack fragments, DB hostnames) and never show a 5xx body verbatim:
+    // the user gets one friendly, actionable message instead.
+    if (
+      !text ||
+      (status !== undefined && status >= 500) ||
+      /prisma|invocation|database server/i.test(text)
+    ) {
+      return SERVICE_UNAVAILABLE_MESSAGE;
+    }
+    return text;
   }
   return 'Unable to reach the Shiftly API. Check that the backend is running.';
 }

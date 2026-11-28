@@ -1,6 +1,11 @@
 import React, { useId, useState } from 'react';
 import { Eye, EyeOff, Languages, Moon, Sun } from 'lucide-react';
-import { ApiError, loginAdmin, UserSession } from '../api/client';
+import {
+  ApiError,
+  loginAdmin,
+  SERVICE_UNAVAILABLE_MESSAGE,
+  UserSession,
+} from '../api/client';
 import {
   AuthDiscoveryResult,
   discoverAdminAuth,
@@ -9,6 +14,7 @@ import {
 import { ShiftlyLogo } from './ShiftlyLogo';
 import { Button } from './ui/Button';
 import { StateNotice } from './ui/StateNotice';
+import { Toast } from './ui/Toast';
 import { inputClassName, labelClassName } from './ui/FormControls';
 
 interface AdminLoginScreenProps {
@@ -32,6 +38,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [firstName, setFirstName] = useState('');
@@ -58,6 +65,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
     event.preventDefault();
     setSubmitting(true);
     setError(null);
+    setToast(null);
     try {
       if (mode === 'register') {
         onAuthenticated(
@@ -73,13 +81,27 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
         onAuthenticated(await loginAdmin(email.trim(), password));
       }
     } catch (requestError) {
-      setError(
-        requestError instanceof ApiError
-          ? requestError.message
-          : isArabic
+      // Availability/server problems go in a floating toast, never as a raw
+      // inline dump. Credential errors (e.g. invalid email or password) stay
+      // inline next to the form, where they belong.
+      const isUnavailable =
+        requestError instanceof ApiError &&
+        requestError.message === SERVICE_UNAVAILABLE_MESSAGE;
+      if (isUnavailable) {
+        setToast(
+          isArabic
+            ? 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.'
+            : SERVICE_UNAVAILABLE_MESSAGE,
+        );
+      } else if (requestError instanceof ApiError) {
+        setError(requestError.message);
+      } else {
+        setToast(
+          isArabic
             ? 'تعذر تسجيل الدخول إلى بوابة الإدارة.'
             : 'Unable to sign in to the administration console.',
-      );
+        );
+      }
     } finally {
       setSubmitting(false);
     }
@@ -90,6 +112,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
 
   return (
     <main className="min-h-screen bg-surface-canvas flex flex-col justify-between px-4 py-6 sm:px-6 transition-colors duration-200">
+      {toast && <Toast message={toast} onClose={() => setToast(null)} />}
       {/* Quiet Top-End Controls */}
       <header className="w-full max-w-5xl mx-auto flex items-center justify-end gap-1">
         {onToggleLanguage && (

@@ -17,10 +17,21 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
+    // Prisma reports an unreachable database as a plain Error, not an
+    // HttpException. Surface that as a clean 503 with a friendly message.
+    // Raw internal messages (Prisma invocation text, local file paths, DB
+    // hostnames) must never be sent to clients; they are logged below.
+    const isDatabaseUnreachable =
+      exception instanceof Error &&
+      (exception.name === 'PrismaClientInitializationError' ||
+        exception.message.includes("Can't reach database server"));
+
     const status =
       exception instanceof HttpException
         ? exception.getStatus()
-        : HttpStatus.INTERNAL_SERVER_ERROR;
+        : isDatabaseUnreachable
+          ? HttpStatus.SERVICE_UNAVAILABLE
+          : HttpStatus.INTERNAL_SERVER_ERROR;
 
     const exceptionResponse =
       exception instanceof HttpException ? exception.getResponse() : null;
@@ -30,7 +41,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
     let code: string | undefined;
     let errors: unknown[] | undefined;
 
-    if (typeof exceptionResponse === 'string') {
+    if (isDatabaseUnreachable && !(exception instanceof HttpException)) {
+      message =
+        'The service is temporarily unavailable. Please try again in a moment.';
+      error = 'Service Unavailable';
+      code = 'DATABASE_UNAVAILABLE';
+    } else if (typeof exceptionResponse === 'string') {
       message = exceptionResponse;
     } else if (exceptionResponse && typeof exceptionResponse === 'object') {
       const resp = exceptionResponse as Record<string, any>;
@@ -42,9 +58,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       if (Array.isArray(resp.errors)) {
         errors = resp.errors;
       }
-    } else if (exception instanceof Error) {
-      message = exception.message;
     }
+    // Non-HTTP exceptions keep the generic message above; the raw error is
+    // still written to the server log by the status >= 500 branch below.
 
     if (status >= 500) {
       this.logger.error(
