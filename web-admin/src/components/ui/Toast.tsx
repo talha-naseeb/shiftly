@@ -12,7 +12,8 @@ export interface ToastProps {
 // Shared floating toast: a non-blocking notification card that appears at
 // the top of the screen and auto-dismisses. Use this for transient
 // server/availability problems instead of dumping raw error text inline.
-export const Toast: React.FC<ToastProps> = ({
+// Prefer `useToast()` from ToastProvider so several messages stack.
+export const ToastCard: React.FC<ToastProps> = ({
   message,
   tone = 'error',
   durationMs = 6000,
@@ -31,25 +32,30 @@ export const Toast: React.FC<ToastProps> = ({
   }, [durationMs]);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-md rounded-xl bg-surface-card shadow-card">
-        <StateNotice
-          tone={tone}
-          role="alert"
-          action={
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Dismiss"
-              className="inline-flex items-center justify-center rounded-md p-1 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400 cursor-pointer"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          }
-        >
-          {message}
-        </StateNotice>
-      </div>
+    <div className="w-full rounded-xl bg-surface-card shadow-card">
+      <StateNotice
+        tone={tone}
+        action={
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Dismiss"
+            className="inline-flex items-center justify-center rounded-md p-1 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400 cursor-pointer"
+          >
+            <X size={14} aria-hidden="true" />
+          </button>
+        }
+      >
+        {message}
+      </StateNotice>
     </div>
   );
 };
+
+export const Toast: React.FC<ToastProps> = (props) => (
+  <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
+    <div className="pointer-events-auto w-full max-w-md">
+      <ToastCard {...props} />
+    </div>
+  </div>
+);

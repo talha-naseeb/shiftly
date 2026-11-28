@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Download,
@@ -38,7 +38,8 @@ import { Button } from './ui/Button';
 import { Card, CardContent, CardHeader } from './ui/Card';
 import { inputClassName } from './ui/FormControls';
 import { PageHeader } from './ui/PageHeader';
-import { EmptyState, NoticeTone, StateNotice } from './ui/StateNotice';
+import { EmptyState, NoticeTone } from './ui/StateNotice';
+import { useToast } from './ui/ToastProvider';
 import { cn } from './ui/cn';
 import { ClaimsAndVaultSection } from './payroll/ClaimsAndVaultSection';
 import { PayrollToolsSection } from './payroll/PayrollToolsSection';
@@ -68,14 +69,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const defaultPeriod = `${new Date().getFullYear()}-${String(
     new Date().getMonth() + 1,
   ).padStart(2, '0')}`;
+  const toast = useToast();
   const [selectedPeriod, setSelectedPeriod] = useState(defaultPeriod);
   const [activeSection, setActiveSection] = useState<PayrollSectionFilter>('ALL');
   const [runs, setRuns] = useState<PayrollRunRecord[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationConfigItem[]>([]);
   const [claims, setClaims] = useState<AdminClaimRecord[]>([]);
   const [documents, setDocuments] = useState<AdminDocumentRecord[]>([]);
-  const [statusBanner, setStatusBanner] = useState<{ tone: NoticeTone; message: string } | null>(
-    null,
+  // Action outcomes float as toasts: the old inline banner rendered below the
+  // period cards, far from the button that produced it.
+  const notifyStatus = useCallback(
+    (next: { tone: NoticeTone; message: string } | null) => {
+      if (next) toast.notify(next.message, next.tone);
+    },
+    [toast],
   );
   const [busyAction, setBusyAction] = useState(false);
   const [auditingAnomaly, setAuditingAnomaly] = useState(false);
@@ -153,20 +160,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     if (!selectedPeriod) return;
     runsSeqRef.current += 1;
     setBusyAction(true);
-    setStatusBanner(null);
+    notifyStatus(null);
     try {
       const prepared = await preparePayrollRunApi(selectedPeriod);
       upsertRunRecord(prepared);
       await loadPhase11Data();
       upsertRunRecord(prepared);
-      setStatusBanner({
+      notifyStatus({
         tone: 'success',
         message: isArabic
           ? `تم إعداد مسير الرواتب للفترة ${selectedPeriod} بنجاح.`
           : `Payroll run for ${selectedPeriod} prepared with GOSI & unpaid leave snapshots.`,
       });
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to prepare payroll run.',
       });
@@ -179,20 +186,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     if (!activeRun) return;
     runsSeqRef.current += 1;
     setBusyAction(true);
-    setStatusBanner(null);
+    notifyStatus(null);
     try {
       const reviewed = await reviewPayrollRunApi(activeRun.id);
       upsertRunRecord(reviewed);
       await loadPhase11Data();
       upsertRunRecord(reviewed);
-      setStatusBanner({
+      notifyStatus({
         tone: 'success',
         message: isArabic
           ? `تمت مراجعة مسير الرواتب للفترة ${selectedPeriod}.`
           : `Payroll run for ${selectedPeriod} marked as REVIEWED.`,
       });
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to review payroll run.',
       });
@@ -205,20 +212,20 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     if (!activeRun) return;
     runsSeqRef.current += 1;
     setBusyAction(true);
-    setStatusBanner(null);
+    notifyStatus(null);
     try {
       const locked = await lockPayrollRunApi(activeRun.id);
       upsertRunRecord(locked);
       await loadPhase11Data();
       upsertRunRecord(locked);
-      setStatusBanner({
+      notifyStatus({
         tone: 'success',
         message: isArabic
           ? `تم قفل واعتماد مسير الرواتب للفترة ${selectedPeriod} نهائياً.`
           : `Payroll run for ${selectedPeriod} is now LOCKED and immutable.`,
       });
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to lock payroll run.',
       });
@@ -235,7 +242,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       await toggleIntegrationProvider(provider, enabled);
       await loadPhase11Data();
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to update integration config.',
       });
@@ -245,10 +252,10 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const handleTestProvider = async (provider: 'TEAMS' | 'OUTLOOK' | 'ENTRA_SSO') => {
     try {
       const res = await testIntegrationConnection(provider);
-      setStatusBanner({ tone: 'info', message: res.message });
+      notifyStatus({ tone: 'info', message: res.message });
       await loadPhase11Data();
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Connection test failed.',
       });
@@ -258,7 +265,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const handleRetryOutbox = async () => {
     try {
       const res = await retryFailedIntegrations();
-      setStatusBanner({
+      notifyStatus({
         tone: 'info',
         message: isArabic
           ? `تمت إعادة محاولة ${res.retriedCount} حدث؛ تم تسليم ${res.deliveredCount}.`
@@ -266,7 +273,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       });
       await loadPhase11Data();
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Retry failed.',
       });
@@ -282,7 +289,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       );
       await loadPhase11Data();
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message:
           err?.message ||
@@ -294,14 +301,14 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const handleSendExpiryReminders = async () => {
     try {
       const res = await sendDocumentExpiryReminders(60);
-      setStatusBanner({
+      notifyStatus({
         tone: 'success',
         message: isArabic
           ? `تم إرسال ${res.remindersSent} تذكير(ات) للمستندات التي تنتهي خلال 60 يوماً.`
           : `Dispatched ${res.remindersSent} document expiry reminder(s) for documents expiring within 60 days.`,
       });
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to send expiry reminders.',
       });
@@ -317,7 +324,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       );
       await loadPhase11Data();
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message:
           err?.message ||
@@ -330,7 +337,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     if (!activeRun) return;
     const seq = ++auditSeqRef.current;
     setAuditingAnomaly(true);
-    setStatusBanner(null);
+    notifyStatus(null);
     try {
       const report = await auditPayrollAnomalies(activeRun.id);
       if (auditSeqRef.current === seq) {
@@ -338,7 +345,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       }
     } catch (err: any) {
       if (auditSeqRef.current === seq) {
-        setStatusBanner({
+        notifyStatus({
           tone: 'error',
           message: err?.message || 'Failed to run payroll anomaly audit.',
         });
@@ -351,7 +358,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   };
 
   const handleCalculateEosb = async () => {
-    setStatusBanner(null);
+    notifyStatus(null);
     try {
       setEosbResult(
         await calculateEosb({
@@ -363,7 +370,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         }),
       );
     } catch (err: any) {
-      setStatusBanner({
+      notifyStatus({
         tone: 'error',
         message: err?.message || 'Failed to calculate EOSB.',
       });
@@ -449,19 +456,6 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
           })}
         </div>
       </div>
-
-      {statusBanner && (
-        <StateNotice
-          tone={statusBanner.tone}
-          action={
-            <Button variant="ghost" size="sm" onClick={() => setStatusBanner(null)}>
-              {isArabic ? 'إغلاق' : 'Dismiss'}
-            </Button>
-          }
-        >
-          {statusBanner.message}
-        </StateNotice>
-      )}
 
       {showPayroll && (
         <div className="space-y-6">

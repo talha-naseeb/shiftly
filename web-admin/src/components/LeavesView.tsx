@@ -15,7 +15,8 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { ModalShell } from './ui/ModalShell';
-import { StateNotice, EmptyState } from './ui/StateNotice';
+import { EmptyState } from './ui/StateNotice';
+import { useToast } from './ui/ToastProvider';
 import { FormField, textareaClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
 
@@ -32,7 +33,7 @@ interface LeavesViewProps {
 
 export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDecision }) => {
   const [activeTab, setActiveTab] = useState<'PENDING' | 'HISTORY'>('PENDING');
-  const [error, setError] = useState<string | null>(null);
+  const toast = useToast();
   const [pendingId, setPendingId] = useState<string | null>(null);
 
   // Rejection Dialog State
@@ -45,7 +46,6 @@ export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDe
     comments?: string,
     isHrOverride?: boolean,
   ) => {
-    setError(null);
     setPendingId(id);
     try {
       await onDecision(id, decision, comments, isHrOverride);
@@ -53,8 +53,17 @@ export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDe
         setRejectingItem(null);
         setRejectionComments('');
       }
+      toast.success(
+        decision === 'APPROVED'
+          ? isArabic
+            ? 'تمت الموافقة على طلب الإجازة.'
+            : 'Leave request approved.'
+          : isArabic
+            ? 'تم رفض طلب الإجازة.'
+            : 'Leave request rejected.',
+      );
     } catch (requestError) {
-      setError(
+      toast.error(
         requestError instanceof Error
           ? requestError.message
           : isArabic
@@ -183,10 +192,6 @@ export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDe
           </Badge>
         }
       />
-
-      {error && (
-        <StateNotice tone="error">{error}</StateNotice>
-      )}
 
       {/* Tab Filter Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">

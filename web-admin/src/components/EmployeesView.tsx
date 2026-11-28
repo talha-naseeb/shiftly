@@ -21,6 +21,7 @@ import { employeeStatusLabel } from '../services/employeeForm';
 import { EmployeeFormDrawer } from './EmployeeFormDrawer';
 import { EmploymentChangeDrawer } from './EmploymentChangeDrawer';
 import { DeactivateEmployeeDialog } from './DeactivateEmployeeDialog';
+import { useToast } from './ui/ToastProvider';
 import { TemporaryPasswordModal } from './TemporaryPasswordModal';
 import {
   addChecklistTask,
@@ -85,11 +86,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [selected, setSelected] = useState<AdminEmployee | null>(null);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [pendingRowId, setPendingRowId] = useState<string | null>(null);
+  const toast = useToast();
   const [temporaryPassword, setTemporaryPassword] = useState<TemporaryCredential>(null);
   const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
   const [checklistTarget, setChecklistTarget] = useState<AdminEmployee | null>(null);
@@ -213,7 +214,6 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
     setNewTaskTitle('');
     setNewTaskFlow('ONBOARDING');
     setChecklistError(null);
-    setActionError(null);
     setChecklistLoading(true);
     setAddingChecklistTask(false);
     try {
@@ -240,13 +240,12 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
   const handleResetPassword = async (employee: AdminEmployee) => {
     setPendingRowId(employee.id);
-    setActionError(null);
     try {
       const result = await resetEmployeePassword(employee.id);
       setTemporaryPassword({ name: employee.name, password: result.temporaryPassword });
       await refresh();
     } catch (cause) {
-      setActionError(
+      toast.error(
         cause instanceof Error
           ? cause.message
           : isArabic
@@ -277,7 +276,6 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
     setNewTaskTitle('');
     setNewTaskFlow('ONBOARDING');
     setChecklistError(null);
-    setActionError(null);
     setChecklistLoading(false);
     setAddingChecklistTask(false);
   }, []);
@@ -441,19 +439,6 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           }
         >
           {error}
-        </StateNotice>
-      )}
-
-      {actionError && (
-        <StateNotice
-          tone="error"
-          action={
-            <Button variant="outline" size="sm" onClick={() => setActionError(null)}>
-              {isArabic ? 'إخفاء' : 'Dismiss'}
-            </Button>
-          }
-        >
-          {actionError}
         </StateNotice>
       )}
 
