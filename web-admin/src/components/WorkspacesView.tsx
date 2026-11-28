@@ -35,6 +35,7 @@ import { Button } from './ui/Button';
 import { PageHeader } from './ui/PageHeader';
 import { StateNotice } from './ui/StateNotice';
 import { cn } from './ui/cn';
+import { useToast } from './ui/ToastProvider';
 import { WorkspaceInvitesPanel } from './workspaces/WorkspaceInvitesPanel';
 import { MemberDraftMap, WorkspaceMembersPanel } from './workspaces/WorkspaceMembersPanel';
 import { OverviewPartition, WorkspaceOverviewPanel } from './workspaces/WorkspaceOverviewPanel';
@@ -60,7 +61,16 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<{ text: string } | null>(null);
+  const toast = useToast();
+  // Action outcomes float as toasts; only the loader failure stays inline in the
+  // section it affects.
+  const notifyAction = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null) => {
+      if (next) toast.notify(next.text, next.type === 'ok' ? 'success' : 'error');
+    },
+    [toast],
+  );
 
   const [workspaces, setWorkspaces] = useState<WorkspaceListItem[]>([]);
   const [current, setCurrent] = useState<WorkspaceListItem | null>(null);
@@ -237,8 +247,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       }
     } catch (error) {
       if (loadSeqRef.current !== seq) return;
-      setBanner({
-        type: 'err',
+      setLoadError({
         text: error instanceof ApiError ? error.message : 'Unable to load workspace details.',
       });
     } finally {
@@ -270,14 +279,13 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
 
   const handleSwitch = async (workspaceId: string) => {
     setBusy(true);
-    setBanner(null);
     try {
       const nextSession = await switchAdminWorkspace(workspaceId);
       onSessionChanged(nextSession);
       setSwitchedSession(nextSession);
       resetWorkspaceViewState();
       prevWorkspaceIdRef.current = nextSession.workspace?.id ?? null;
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? `تم التبديل إلى ${nextSession.workspace?.name ?? ''}`
@@ -285,7 +293,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to switch workspace.',
       });
@@ -297,7 +305,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleCreateWorkspace = async (e: React.FormEvent) => {
     e.preventDefault();
     if (newWsName.trim().length < 2) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: isArabic
           ? 'اسم مساحة العمل مطلوب (حرفان على الأقل).'
@@ -306,7 +314,6 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       return;
     }
     setBusy(true);
-    setBanner(null);
     try {
       const created = await createWorkspace({
         type: newWsType,
@@ -324,7 +331,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       setSwitchedSession(nextSession);
       resetWorkspaceViewState();
       prevWorkspaceIdRef.current = nextSession.workspace?.id ?? null;
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? `تم إنشاء "${created.workspace.name}" والتبديل إليه.`
@@ -332,7 +339,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Failed to create workspace.',
       });
@@ -344,7 +351,6 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setBanner(null);
     try {
       await updateCurrentWorkspace({
         name: wsName.trim(),
@@ -357,13 +363,13 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
           ? { planCode: wsPlan, seatsPurchased: Number(wsSeats) || undefined }
           : {}),
       });
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic ? 'تم حفظ إعدادات مساحة العمل.' : 'Workspace settings updated.',
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to save workspace settings.',
       });
@@ -375,20 +381,19 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleConvertBusiness = async () => {
     if (!current) return;
     setBusy(true);
-    setBanner(null);
     try {
       await convertPersonalWorkspaceToBusiness(current.workspace.id, {
         name: wsName.trim() || `${current.workspace.name} Business`,
         planCode: 'BUSINESS_STARTER',
         seatsPurchased: 10,
       });
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic ? 'تمت الترقية إلى مساحة عمل للأعمال.' : 'Workspace converted to Business.',
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Could not convert workspace.',
       });
@@ -401,20 +406,19 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
     const draft = memberDrafts[membershipId];
     if (!draft) return;
     setBusy(true);
-    setBanner(null);
     try {
       await updateWorkspaceMember(membershipId, {
         role: draft.role,
         status: draft.status,
         reportsToMembershipId: draft.reportsToMembershipId || null,
       });
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic ? 'تم تحديث بيانات العضو.' : 'Member updated.',
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to update member.',
       });
@@ -426,7 +430,6 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setBanner(null);
     setIssuedToken(null);
     try {
       const res = await createWorkspaceInvite({
@@ -439,7 +442,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       setInviteEmail('');
       setInviteTitle('');
       setInviteDept('');
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? `تم إنشاء دعوة لـ ${res.invite.email}.`
@@ -447,7 +450,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Failed to send invitation.',
       });
@@ -458,16 +461,15 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
 
   const handleRevokeInvite = async (inviteId: string) => {
     setBusy(true);
-    setBanner(null);
     try {
       await revokeWorkspaceInvite(inviteId);
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic ? 'تم إلغاء الدعوة.' : 'Invitation revoked.',
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Failed to revoke invitation.',
       });
@@ -479,14 +481,13 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleAcceptInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setBanner(null);
     try {
       const rawInput = acceptTokenInput.trim();
       const match = rawInput.match(/[?&]invite=([^&]+)/);
       const tokenToAccept = match ? decodeURIComponent(match[1]) : rawInput;
       const res = await acceptWorkspaceInvite(tokenToAccept);
       setAcceptTokenInput('');
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? `تم قبول الدعوة إلى ${res.workspace?.name ?? ''}.`
@@ -494,7 +495,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to accept invitation.',
       });
@@ -506,7 +507,6 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
   const handleSaveSso = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    setBanner(null);
     try {
       await upsertWorkspaceSso({
         provider: ssoProvider,
@@ -524,7 +524,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
         groupRows.filter((r) => r.providerGroupId.trim() && r.providerGroupName.trim()),
       );
       setSsoClientSecret('');
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? 'تم حفظ إعدادات الدخول الموحد.'
@@ -532,7 +532,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       });
       await loadAll();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to save SSO settings.',
       });
@@ -587,9 +587,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
         }
       />
 
-      {banner && (
-        <StateNotice tone={banner.type === 'ok' ? 'success' : 'error'}>{banner.text}</StateNotice>
-      )}
+      {loadError && <StateNotice tone="error">{loadError.text}</StateNotice>}
 
       {/* Sub-navigation */}
       <div className="flex flex-wrap gap-2">

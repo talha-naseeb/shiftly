@@ -15,6 +15,7 @@ import { inputClassName, selectClassName } from './ui/FormControls';
 import { PageHeader } from './ui/PageHeader';
 import { EmptyState, StateNotice } from './ui/StateNotice';
 import { cn } from './ui/cn';
+import { useToast } from './ui/ToastProvider';
 import { PLAN_LABELS, PLANS } from './workspaces/planLabels';
 
 interface PlatformWorkspacesViewProps {
@@ -45,7 +46,16 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<PlatformWorkspaceStatus | ''>('');
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [loadError, setLoadError] = useState<{ text: string } | null>(null);
+  const toast = useToast();
+  // Action outcomes float as toasts; only the loader failure stays inline in the
+  // section it affects.
+  const notifyAction = useCallback(
+    (next: { type: 'ok' | 'err'; text: string } | null) => {
+      if (next) toast.notify(next.text, next.type === 'ok' ? 'success' : 'error');
+    },
+    [toast],
+  );
   const tenantsSeqRef = useRef(0);
 
   const loadTenants = useCallback(async () => {
@@ -72,8 +82,7 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
       setDrafts(nextDrafts);
     } catch (error) {
       if (tenantsSeqRef.current !== seq) return;
-      setBanner({
-        type: 'err',
+      setLoadError({
         text: error instanceof ApiError ? error.message : 'Unable to load platform tenants.',
       });
     } finally {
@@ -101,20 +110,19 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     const draft = drafts[tenant.id];
     if (!draft) return;
     setBusyId(tenant.id);
-    setBanner(null);
     try {
       const parsedSeats = Number(draft.seatsPurchased);
       await updatePlatformWorkspace(tenant.id, {
         planCode: draft.planCode,
         ...(Number.isFinite(parsedSeats) && parsedSeats > 0 ? { seatsPurchased: parsedSeats } : {}),
       });
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic ? `تم تحديث ${tenant.name}.` : `Updated plan & seats for ${tenant.name}.`,
       });
       await loadTenants();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Failed to update tenant.',
       });
@@ -127,10 +135,9 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     const nextStatus: PlatformWorkspaceStatus =
       tenant.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
     setBusyId(tenant.id);
-    setBanner(null);
     try {
       await updatePlatformWorkspace(tenant.id, { status: nextStatus });
-      setBanner({
+      notifyAction({
         type: 'ok',
         text: isArabic
           ? `تم تغيير حالة ${tenant.name} إلى ${nextStatus}.`
@@ -138,7 +145,7 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
       });
       await loadTenants();
     } catch (error) {
-      setBanner({
+      notifyAction({
         type: 'err',
         text: error instanceof ApiError ? error.message : 'Unable to change workspace status.',
       });
@@ -178,9 +185,7 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
         }
       />
 
-      {banner && (
-        <StateNotice tone={banner.type === 'ok' ? 'success' : 'error'}>{banner.text}</StateNotice>
-      )}
+      {loadError && <StateNotice tone="error">{loadError.text}</StateNotice>}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Card padding="sm">
