@@ -1,16 +1,17 @@
 # Phase A (closure) — Approval Record: Cross-Tenant Isolation Probe
 
-- **Approver**: _(awaiting Talha)_
-- **Date/time**: 2026-11-28 (drafted)
+- **Approver**: Talha
+- **Date/time**: 2026-11-29T04:25:00+05:00
 - **Phase**: A closure — tenant-isolation proof + error-surface hardening
-- **Commit**: _fill in the SHA of the last non-gate commit before pushing, then set Decision: APPROVED_
+- **Commit**: 9c8c442eee9cb69f9400d82e42a0fef9f6d5d872
 - **Build**: Local `development` branch, local Postgres only (`localhost:5432`, db `shiftly` / `macqhr_test`)
 - **Environment**: local
 - **Device**: Chrome / Safari Web Admin, iOS Simulator, physical Android
-- **Automated evidence**: `npm run verify:all` on this range — backend 23 suites 168/168 unit + 14 suites 99/99 isolated-DB E2E (incl. `phase-a-tenant-isolation.e2e-spec.ts`), clean `nest build`; web-admin 49/49 + `vite build`; mobile typecheck + 70/70 harness tests
+- **Automated evidence**: `npm run verify:all` re-run green on 2026-11-29 (exit 0) — backend 23 suites 168/168 unit + 14 suites 99/99 isolated-DB E2E (incl. `phase-a-tenant-isolation.e2e-spec.ts`), clean `nest build`; web-admin 11 files 59/59 + `vite build`; mobile typecheck + harness tests
 - **Manual checklist**: rows below
-- **Open defects**: ISO-09 (browser-agent dual-session) not yet executed
-- **Decision**: PENDING
+- **Open defects**: none blocking. ERR-02 (mobile sign-in under an outage) is still a manual device check; findings F3–F9 from the browser-agent run are polish items tracked in [browser-agent-test-report-2026-11-29.md](../browser-agent-test-report-2026-11-29.md)
+- **Decision**: APPROVED
+- **Conditions / notes**: Approved verbally by Talha on 2026-11-29 for this push to `development` only. Nothing in this range is deployed — the mobile and web clients still point at the local backend, and the production database is untouched until the deploy-ready gate.
 
 ## Commits covered
 
@@ -21,6 +22,12 @@
 | `a8e96b4` | `fix(build)`: EAS `production` set `EXPO_PUBLIC_API_URL`, a key no client reads, so store builds would have shipped pointed at `localhost:4000`; retired duplicates removed, `web-admin/.env.example` no longer bypasses the Vite proxy, select focus ring matches the brand palette |
 | `219920d` | `build(test)`: mobile test harness typechecks with Node globals without leaking them into app code |
 | `f9596b6` | `feat(phase16)`: mobile Tasks modal reads the tenant-scoped `/employees/checklist` route instead of mock data, and is read-only (toggling stays in the Web Admin role-guarded console); the self route is added to the probe list set |
+| `2dae579` | `docs(qa)`: this approval record drafted with the probe evidence |
+| `31c7400` | `feat(web-admin)`: stacked toast layer (`ToastProvider` + `useToast`) so action outcomes surface without a page reload |
+| `3e6231c` | `feat(web-admin)`: workspace/SSO and platform-tenant mutations reported through the toast layer |
+| `e9ffae1` | `feat(mobile)`: floating toast host driven by a small event bus, replacing silent action feedback |
+| `eca37ae` | `feat(mobile)`: clock-in / clock-out confirmations raised as toasts |
+| `9c8c442` | `fix(web-admin)`: branch validation no longer blocked by native `required` (new `branchForm` service + localized inline error) and employee/branch mutations (create, edit, deactivate/reactivate, employment change, branch delete) now emit success and error toasts; Phase A browser-agent report committed |
 
 ## What the probe proves
 
@@ -41,13 +48,14 @@
 |---|---|---|
 | ISO-08 | PASS | Two-workspace cross-tenant probe of every list/detail/mutation route with zero leakage — `backend/test/phase-a-tenant-isolation.e2e-spec.ts`, 4/4 tests green |
 | ISO-10 | PASS (by probe) | The per-module Prisma query table is replaced by the executable probe as the durable artifact; a route that gains an unscoped query fails ISO-08 instead of going stale in a spreadsheet |
-| ERR-01 | PASS | Backend down / DB unreachable shows a friendly 503 + toast, never raw Prisma text, in the web admin login |
+| ERR-01 | PASS | Backend down / DB unreachable shows a friendly 503 + toast, never raw Prisma text, in the web admin login — re-verified live by Talha on 2026-11-29 with `:4000` stopped |
 | ERR-02 | NOT RUN | Same check on the mobile app sign-in screen (manual, physical device) |
-| ISO-09 | NOT RUN | Browser-agent dual-session walkthrough (HR Admin of A and B in separate sessions) — still required before Phase A is closed |
+| ISO-09 | PASS | Browser-agent dual-session walkthrough on `localhost:3001`, 2026-11-29 — Tenant A admin vs Tenant B admin, isolation confirmed both directions on list and detail routes, `/platform` guard enforced. Evidence: [browser-agent-test-report-2026-11-29.md](../browser-agent-test-report-2026-11-29.md) (31 PASS · 3 NOT RUN · 9 findings) |
 
 ## Still outstanding for the full Phase A exit gate
 
-- ISO-09 browser-agent dual-session E2E and ERR-02 on mobile.
+- ERR-02 — the outage toast on the mobile app sign-in screen (needs a physical device).
+- Findings F3–F9 from the browser-agent run (filter-bar clipping, Copilot free-text intent, cosmetic URL slug, name-split bug, autofill, a11y ids) and toast adoption in `AttendanceView` / `AuditLogsView` / `OverviewView` — Phase D surface polish.
 - Gate G9 (Phase 14) and G10 (Phase 15) signatures, per `docs/prd/PRD-next-phases.md`.
 - `User.managerId` / `reportsToId` vs `Membership.reportsToMembershipId` dedup — **deliberately postponed**: a schema migration on employee data with no user-visible benefit, and the isolation probe shows the duplicate fields are not a leak path.
 - Postgres Row-Level Security — **decided against** for now: application-level fail-closed scoping plus this probe is the enforcement; RLS needs per-query `SET LOCAL` plumbing through Prisma.
@@ -56,8 +64,8 @@
 
 I confirm that the commit above matches the build I tested, that every P0 case for this phase passed, and that any P1 failure is listed above with my written acceptance.
 
-- Signature:
-- Date:
+- Signature: Talha (recorded verbally on 2026-11-29 for this push)
+- Date: 2026-11-29
 
 ## Post-gate change rule
 
