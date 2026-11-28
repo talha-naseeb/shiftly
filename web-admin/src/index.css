@@ -110,12 +110,12 @@ select:focus,
 select:focus-visible {
   outline: none;
   border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 2px rgb(194 65 12 / 0.2);
+  box-shadow: 0 0 0 2px rgb(15 118 110 / 0.2);
 }
 
 .dark select:focus,
 .dark select:focus-visible {
-  box-shadow: 0 0 0 2px rgb(251 146 60 / 0.25);
+  box-shadow: 0 0 0 2px rgb(45 212 191 / 0.25);
 }
 
 .dark select {

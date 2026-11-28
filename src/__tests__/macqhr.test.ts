@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import {
   buildLiveSlippyMapGrid,
   calculateHaversineDistanceMeters,
@@ -1566,6 +1568,34 @@ describeSuite('Phase 13: Multi-Tenant Workspaces, Seat Metering & Invite Validat
     assertEqual(notifArray.notifications.length, 1);
     assertEqual(notifArray.notifications[0].id, 'notif-0');
     assertEqual(notifArray.unreadCount, 0);
+  });
+});
+// Guard: the app reads only EXPO_PUBLIC_API_BASE_URL. A profile that sets a
+// differently-named key silently ships a store build pointed at localhost.
+describeSuite('EAS build profiles', () => {
+  const easPath = resolve(__dirname, '..', '..', 'eas.json');
+  const easConfig = JSON.parse(readFileSync(easPath, 'utf8')) as {
+    build: Record<string, { env?: Record<string, string> }>;
+  };
+
+  itCase('every build profile sets the API base URL the app reads', () => {
+    for (const [profile, config] of Object.entries(easConfig.build)) {
+      const baseUrl = config.env?.EXPO_PUBLIC_API_BASE_URL;
+      assertTrue(!!baseUrl, `${profile} is missing EXPO_PUBLIC_API_BASE_URL`);
+      assertTrue(
+        /^https:\/\//.test(baseUrl ?? ''),
+        `${profile} EXPO_PUBLIC_API_BASE_URL must be an absolute URL`
+      );
+    }
+  });
+
+  itCase('no profile sets the unused EXPO_PUBLIC_API_URL key', () => {
+    for (const [profile, config] of Object.entries(easConfig.build)) {
+      assertTrue(
+        config.env?.EXPO_PUBLIC_API_URL === undefined,
+        `${profile} sets EXPO_PUBLIC_API_URL, which no code reads`
+      );
+    }
   });
 });
 
