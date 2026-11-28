@@ -80,6 +80,7 @@ import {
   LEAVE_TYPES,
 } from '../utils/leaveCalculator';
 import {
+  mapChecklistTasks,
   mapTeamAttendance,
   normalizeNotificationsResponse,
   validateMobileClaimSubmission,
@@ -1570,6 +1571,54 @@ describeSuite('Phase 13: Multi-Tenant Workspaces, Seat Metering & Invite Validat
     assertEqual(notifArray.unreadCount, 0);
   });
 });
+describeSuite('Mobile checklist mapping', () => {
+  itCase('maps backend checklist rows to the mobile task shape', () => {
+    const rows = [
+      {
+        id: 'task-1',
+        title: 'Upload Iqama copy',
+        flow: 'ONBOARDING',
+        category: 'DOCS',
+        status: 'DONE',
+        dueDate: '2026-11-20T00:00:00.000Z',
+      },
+      {
+        id: 'task-2',
+        title: 'Return laptop',
+        flow: 'OFFBOARDING',
+        category: 'IT',
+        status: 'PENDING',
+        dueDate: null,
+      },
+    ];
+
+    const tasks = mapChecklistTasks(rows);
+
+    assertEqual(tasks.length, 2);
+    assertEqual(tasks[0].completed, true);
+    assertEqual(tasks[0].category, 'Documents');
+    assertEqual(tasks[0].dueDate, '20 Nov 2026');
+    assertEqual(tasks[1].completed, false);
+    assertEqual(tasks[1].category, 'Offboarding');
+    assertEqual(tasks[1].dueDate, 'No due date');
+  });
+
+  itCase('keeps an unknown category label instead of dropping it', () => {
+    const tasks = mapChecklistTasks([
+      {
+        id: 'task-3',
+        title: 'Badge photo',
+        flow: 'ONBOARDING',
+        category: 'FACILITIES',
+        status: 'PENDING',
+        dueDate: null,
+      },
+    ]);
+
+    assertEqual(tasks[0].category, 'FACILITIES');
+  });
+});
+
 // Guard: the app reads only EXPO_PUBLIC_API_BASE_URL. A profile that sets a
 // differently-named key silently ships a store build pointed at localhost.
 describeSuite('EAS build profiles', () => {

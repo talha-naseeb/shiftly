@@ -34,6 +34,7 @@ const LIST_ROUTES = [
   '/api/documents/expiring',
   '/api/employees',
   '/api/employees/admin',
+  '/api/employees/checklist',
   '/api/integrations/status',
   '/api/integrations/admin/configs',
   '/api/integrations/admin/outbox',

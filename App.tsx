@@ -25,7 +25,6 @@ import {
   INITIAL_SALARY_SLIPS,
   INITIAL_SCHEDULE,
   INITIAL_SUBORDINATES_ATTENDANCE,
-  INITIAL_TASKS,
   INITIAL_TRANSACTIONS,
   INITIAL_WHOS_OFF,
 } from './src/data/mockData';
@@ -162,7 +161,7 @@ function MacqHRApp() {
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(
     INITIAL_TRANSACTIONS
   );
-  const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     INITIAL_NOTIFICATIONS
   );
@@ -206,6 +205,7 @@ function MacqHRApp() {
     setWhosOff(data.whosOff);
     setDirectory(data.directory);
     setSalarySlips(data.salarySlips);
+    setTasks(data.checklist);
     if (data.notifications && data.notifications.length > 0) {
       setNotifications(data.notifications);
     }
@@ -658,14 +658,6 @@ function MacqHRApp() {
     setRequestTimeOffVisible(false);
   };
 
-  const handleToggleTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((tItem) =>
-        tItem.id === taskId ? { ...tItem, completed: !tItem.completed } : tItem
-      )
-    );
-  };
-
   const handleAddFinancialTransaction = (title: string, amountSar: number) => {
     const newTx: FinancialTransaction = {
       id: `tx-${Date.now()}`,
@@ -1074,7 +1066,6 @@ function MacqHRApp() {
             }
             onToggleBiometricLock={() => setBiometricLocked(true)}
             onSwitchModal={(modal) => setActiveSubModal(modal)}
-            onToggleTask={handleToggleTask}
             onAddFinancialTransaction={handleAddFinancialTransaction}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onToggleMicrosoftSso={handleToggleMicrosoftSso}

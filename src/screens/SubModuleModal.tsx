@@ -78,7 +78,6 @@ interface SubModuleModalProps {
   onToggleLanguage?: () => void;
   onToggleBiometricLock?: () => void;
   onSwitchModal?: (modal: SubModalType) => void;
-  onToggleTask: (taskId: string) => void;
   onAddFinancialTransaction: (title: string, amountSar: number) => void;
   onMarkAllNotificationsRead: () => void;
   onToggleMicrosoftSso?: () => void;
@@ -100,6 +99,7 @@ const LOCAL = {
     restDay: 'Rest Day',
     scheduled: 'Scheduled',
     noResults: 'No matching colleagues found',
+    noTasks: 'No onboarding or offboarding tasks assigned yet',
   },
   ar: {
     currencyHint: 'العملة: الريال السعودي (﷼)',
@@ -114,6 +114,7 @@ const LOCAL = {
     restDay: 'يوم راحة',
     scheduled: 'مجدول',
     noResults: 'لا يوجد زملاء مطابقون',
+    noTasks: 'لا توجد مهام تعين أو مغادرة بعد',
   },
 } as const;
 
@@ -139,7 +140,6 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
   onToggleLanguage,
   onToggleBiometricLock,
   onSwitchModal,
-  onToggleTask,
   onAddFinancialTransaction,
   onMarkAllNotificationsRead,
   onToggleMicrosoftSso,
@@ -785,14 +785,16 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                 </View>
               ))}
 
-            {/* 6. TASKS */}
+            {/* 6. TASKS — sourced from /employees/checklist, toggled from the Web Admin console */}
+            {activeModal === 'tasks' && tasks.length === 0 && (
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                {L.noTasks}
+              </Text>
+            )}
+
             {activeModal === 'tasks' &&
               tasks.map((tsk) => (
-                <TouchableOpacity
-                  key={tsk.id}
-                  style={cardStyle}
-                  onPress={() => onToggleTask(tsk.id)}
-                >
+                <View key={tsk.id} style={cardStyle}>
                   <View style={[styles.directoryRow, row]}>
                     <View
                       style={[
@@ -831,7 +833,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                       </Text>
                     </View>
                   </View>
-                </TouchableOpacity>
+                </View>
               ))}
 
             {/* 7. SEPARATE EMPLOYEE PROFILE SCREEN (View + Edit Avatar, Name & Phone) */}

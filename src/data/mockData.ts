@@ -12,7 +12,6 @@ import {
   NotificationItem,
   SalarySlip,
   ShiftDay,
-  TaskItem,
   WhosOffEntry,
 } from '../types/zenhr';
 
@@ -520,37 +519,6 @@ export const INITIAL_DOCUMENTS: CompanyDocument[] = [
     category: 'Company Policy',
     updatedAt: 'Jan 15, 2026',
     sizeLabel: '3.4 MB • PDF',
-  },
-];
-
-export const INITIAL_TASKS: TaskItem[] = [
-  {
-    id: 'tsk-1',
-    title: 'Approve Q4 Overtime & Leave Requests (3 pending)',
-    dueDate: 'Today, 05:00 PM',
-    category: 'Manager Approvals',
-    completed: false,
-  },
-  {
-    id: 'tsk-2',
-    title: 'Acknowledge SOC 2 Security & Data Privacy Policy',
-    dueDate: 'Oct 20, 2026',
-    category: 'Compliance',
-    completed: false,
-  },
-  {
-    id: 'tsk-3',
-    title: 'Complete Annual Performance Self-Assessment',
-    dueDate: 'Oct 25, 2026',
-    category: 'Performance',
-    completed: false,
-  },
-  {
-    id: 'tsk-4',
-    title: 'Update Emergency Contact Information',
-    dueDate: 'Completed Oct 02',
-    category: 'Onboarding',
-    completed: true,
   },
 ];
 

@@ -88,6 +88,16 @@ export class EmployeesController {
     return this.employeesService.findAllForAdmin(query, user.workspaceId);
   }
 
+  // Declared above @Get(':id') so Express does not match "checklist" as an id.
+  @Get('checklist')
+  @ApiOperation({ summary: 'Get the signed-in employee onboarding/offboarding checklist' })
+  async getMyChecklist(@CurrentUser() requester: AuthenticatedUser) {
+    return this.employeesService.getChecklist(
+      requester.id,
+      this.effectiveUser(requester),
+    );
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get employee profile by ID' })
   async getEmployeeById(

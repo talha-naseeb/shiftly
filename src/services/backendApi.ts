@@ -23,6 +23,7 @@ import {
   LeaveType,
   NotificationItem,
   SalarySlip,
+  TaskItem,
   WhosOffEntry,
 } from '../types/zenhr';
 
@@ -264,6 +265,36 @@ export interface MobileApiData {
   salarySlips: SalarySlip[];
   notifications?: NotificationItem[];
   unreadNotificationsCount?: number;
+  checklist: TaskItem[];
+}
+
+interface RawChecklistTask {
+  id: string;
+  title: string;
+  flow: string;
+  category: string;
+  status: string;
+  dueDate: string | null;
+}
+
+const CHECKLIST_CATEGORY_LABELS: Record<string, string> = {
+  DOCS: 'Documents',
+  IT: 'IT Access',
+  HR: 'HR',
+  FINANCE: 'Finance',
+};
+
+export function mapChecklistTasks(rows: RawChecklistTask[]): TaskItem[] {
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    dueDate: row.dueDate ? formatDate(row.dueDate) : 'No due date',
+    category:
+      row.flow === 'OFFBOARDING'
+        ? 'Offboarding'
+        : CHECKLIST_CATEGORY_LABELS[row.category] ?? row.category,
+    completed: row.status === 'DONE',
+  }));
 }
 
 interface RawNotification {
@@ -622,7 +653,7 @@ export async function loadMobileApiData(
   role: UserRole,
 ): Promise<MobileApiData> {
   const canViewTeam = role === 'MANAGER' || role === 'HR_ADMIN' || role === 'ADMIN';
-  const [balances, myRequests, history, directory, whosOff, payslip, pending, team, notifRes] = await Promise.all([
+  const [balances, myRequests, history, directory, whosOff, payslip, pending, team, notifRes, checklistRes] = await Promise.all([
     request<RawLeaveBalance[]>('/leaves/balances', {}, token),
     request<RawLeaveRequest[]>('/leaves/my-requests', {}, token),
     request<RawAttendanceRecord[]>('/attendance/my-history?limit=100', {}, token),
@@ -639,6 +670,9 @@ export async function loadMobileApiData(
       notifications: [],
       unreadCount: 0,
     })),
+    request<RawChecklistTask[]>('/employees/checklist', {}, token).catch(
+      () => [] as RawChecklistTask[],
+    ),
   ]);
 
   const { notifications, unreadCount } = normalizeNotificationsResponse(notifRes);
@@ -654,6 +688,7 @@ export async function loadMobileApiData(
     salarySlips: mappedSlip ? [mappedSlip] : [],
     notifications,
     unreadNotificationsCount: unreadCount,
+    checklist: mapChecklistTasks(checklistRes),
   };
 }
 
