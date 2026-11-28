@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { SessionService } from './session.service';
+import { mapMembershipRoleToUserRole } from '../workspaces/entitlements';
 
 export interface JwtPayload {
   sub: string;
@@ -95,7 +96,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         throw new UnauthorizedException('Your workspace membership session is no longer valid. Sign in again.');
       }
       workspaceId = membership.workspaceId;
-      workspaceRole = membership.role;
+      // Normalize the membership role to the UserRole vocabulary guards and
+      // services compare against (MembershipRole.OWNER == tenant SUPER_ADMIN).
+      workspaceRole = mapMembershipRoleToUserRole(membership.role);
     }
 
     return {

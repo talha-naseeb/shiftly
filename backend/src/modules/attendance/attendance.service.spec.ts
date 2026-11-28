@@ -53,7 +53,12 @@ describe('AttendanceService', () => {
       },
       attendanceException: {
         create: jest.fn().mockResolvedValue({ id: 'ex-1' }),
-        findUnique: jest.fn().mockResolvedValue({ id: 'ex-1', dayId: 'day-1', status: 'OPEN' }),
+        findUnique: jest.fn().mockResolvedValue({
+          id: 'ex-1',
+          dayId: 'day-1',
+          status: 'OPEN',
+          day: { id: 'day-1', workspaceId: 'ws-1' },
+        }),
         findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn().mockResolvedValue({ id: 'ex-1', status: 'ACCEPTED' }),
         count: jest.fn().mockResolvedValue(0),
@@ -297,7 +302,7 @@ describe('AttendanceService', () => {
       const res = await service.reviewException('hr-1', 'ex-1', {
         decision: ExceptionReviewDecision.ACCEPTED,
         reviewNote: 'Approved early leave due to off-site client emergency',
-      });
+      }, 'ws-1');
 
       expect(res.message).toContain('accepted');
       expect(prisma.attendanceException.update).toHaveBeenCalledWith(

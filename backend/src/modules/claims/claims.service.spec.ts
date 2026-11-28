@@ -61,6 +61,11 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
             defaultPolicies.find((p) => p.category === where.category) ?? null,
           ),
         ),
+        findFirst: jest.fn().mockImplementation(({ where }) =>
+          Promise.resolve(
+            defaultPolicies.find((p) => p.category === where.category) ?? null,
+          ),
+        ),
         upsert: jest.fn(),
         update: jest.fn(),
       },
@@ -73,6 +78,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       },
       payrollRun: {
         findUnique: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       user: {
         findUnique: jest.fn().mockResolvedValue({
@@ -101,7 +107,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
         amountSar: 300,
         description: 'Monthly fiber internet',
         receiptUrl: '   ',
-      }),
+      }, 'ws-1'),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -113,7 +119,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
         amountSar: 650, // Cap is 500 SAR
         description: 'Fiber setup + monthly bill',
         receiptUrl: 'https://storage.shiftly.app/receipts/wifi.pdf',
-      }),
+      }, 'ws-1'),
     ).rejects.toThrow(BadRequestException);
   });
 
@@ -133,7 +139,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       amountSar: 350,
       description: 'Home fiber internet',
       receiptUrl: 'https://storage.shiftly.app/receipts/wifi-oct.pdf',
-    });
+    }, 'ws-1');
 
     expect(claim.status).toBe(ClaimStatus.PENDING_MANAGER);
     expect(claim.stage).toBe(ClaimStage.STAGE_1_MANAGER);
@@ -166,7 +172,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       description: 'Dental specialist treatment',
       receiptUrl: 'https://storage.shiftly.app/receipts/dental.pdf',
       isPrivateMedical: true,
-    });
+    }, 'ws-1');
 
     expect(claim.status).toBe(ClaimStatus.PENDING_HR);
     expect(claim.stage).toBe(ClaimStage.STAGE_2_HR);
@@ -176,6 +182,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
     prisma.reimbursementClaim.findUnique.mockResolvedValue({
       id: 'claim-med-1',
       userId: 'emp-1',
+      workspaceId: 'ws-1',
       category: ClaimCategory.MEDICAL,
       period: '2026-10',
       amountHalalas: 120_000,
@@ -192,6 +199,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       'claim-med-1',
       'hr-1',
       UserRole.HR_ADMIN,
+      'ws-1',
     );
     expect(hrView.id).toBe('claim-med-1');
   });
@@ -200,6 +208,7 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
     const baseClaim = {
       id: 'claim-pet-1',
       userId: 'emp-1',
+      workspaceId: 'ws-1',
       category: ClaimCategory.PETROL,
       period: '2026-10',
       amountHalalas: 40_000,
@@ -232,12 +241,13 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       'mgr-1',
       UserRole.MANAGER,
       { decision: 'APPROVED', comments: 'Approved trip fuel' },
+      'ws-1',
     );
     expect(stage1.status).toBe(ClaimStatus.PENDING_HR);
     expect(stage1.stage).toBe(ClaimStage.STAGE_2_HR);
 
     // Stage 2 HR approval with an existing PREPARED payroll run
-    prisma.payrollRun.findUnique.mockResolvedValue({
+    prisma.payrollRun.findFirst.mockResolvedValue({
       id: 'run-2026-10',
       period: '2026-10',
       status: 'PREPARED',
@@ -266,12 +276,14 @@ describe('ClaimsService (Phase 12 — M11.1 to M11.4)', () => {
       'hr-1',
       UserRole.HR_ADMIN,
       { decision: 'APPROVED', comments: 'Included in Oct payroll' },
+      'ws-1',
     );
     expect(stage2.status).toBe(ClaimStatus.APPROVED);
     expect(payrollService.preparePayrollRun).toHaveBeenCalledWith(
       '2026-10',
       'hr-1',
       'Oct run',
+      'ws-1',
     );
   });
 

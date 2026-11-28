@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createTestApp } from './utils/test-app';
 import { resetDatabase, testPrisma } from './utils/test-db';
-import { createUser, TEST_PASSWORD } from './utils/fixtures';
+import { createUser, ensureDefaultWorkspace, TEST_PASSWORD } from './utils/fixtures';
 
 describe('Employee administration (e2e)', () => {
   let app: INestApplication;
@@ -494,8 +494,10 @@ describe('Employee administration (e2e)', () => {
   });
 
   it('EMP-04: a transfer validates later punches against the new branch', async () => {
+    const workspace = await ensureDefaultWorkspace(testPrisma);
     const targetBranch = await testPrisma.branch.create({
       data: {
+        workspaceId: workspace.id,
         name: 'Jeddah Hub',
         nameAr: 'فرع جدة',
         city: 'Jeddah',
@@ -668,8 +670,10 @@ describe('Employee administration (e2e)', () => {
       email: 'onleave@macqhr.sa',
       employeeId: 'EMP-ONLEAVE',
     });
+    const workspace = await ensureDefaultWorkspace(testPrisma);
     const approvedLeave = await testPrisma.leaveRequest.create({
       data: {
+        workspaceId: workspace.id,
         userId: employee.id,
         type: 'ANNUAL',
         startDate: new Date(),

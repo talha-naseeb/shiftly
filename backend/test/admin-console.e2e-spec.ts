@@ -2,7 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { createTestApp } from './utils/test-app';
 import { resetDatabase, testPrisma } from './utils/test-db';
-import { createBranch, createUser, TEST_PASSWORD } from './utils/fixtures';
+import { createBranch, createUser, ensureDefaultWorkspace, TEST_PASSWORD } from './utils/fixtures';
 import { LeaveType, LeaveDecision } from '../src/modules/leaves/dto/leaves.dto';
 
 describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, INT-04, INT-05', () => {
@@ -309,9 +309,12 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
 
   // ─── ADM-07: Attendance Exception Review ─────────────────────────────────────
   it('ADM-07: HR reviews and resolves attendance exceptions', async () => {
-    // Seed attendance day and exception
+    // Seed attendance day and exception (tenant-scoped: the day must belong
+    // to the reviewer's workspace for the review endpoint to find it).
+    const workspace = await ensureDefaultWorkspace(testPrisma);
     const day = await testPrisma.attendanceDay.create({
       data: {
+        workspaceId: workspace.id,
         userId: employee.id,
         dateIso: '2026-11-04',
         mode: 'OFFICE',
@@ -356,6 +359,24 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
 
   // ─── ADM-09: Audit Logs Read-Only Viewer ─────────────────────────────────────
   it('ADM-09: HR queries audit logs with filters; no edit/delete endpoints exist', async () => {
+    // Tenant audit logs are scoped to the workspace; generate a workspace
+    // stamped entry through an HR action first.
+    await request(app.getHttpServer())
+      .post('/api/employees')
+      .set('Authorization', `Bearer ${hrToken}`)
+      .send({
+        employeeId: 'EMP-AUDIT',
+        email: 'audit.probe@shiftly.app',
+        firstName: 'Audit',
+        lastName: 'Probe',
+        isSaudi: true,
+        department: 'Finance',
+        jobTitle: 'Analyst',
+        role: 'EMPLOYEE',
+        basicSalarySar: 9000,
+      })
+      .expect(201);
+
     const auditRes = await request(app.getHttpServer())
       .get('/api/audit-logs?pageSize=10&page=1')
       .set('Authorization', `Bearer ${hrToken}`)

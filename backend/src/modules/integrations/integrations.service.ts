@@ -75,6 +75,13 @@ export class IntegrationsService {
     provider: IntegrationProvider,
     workspaceId?: string | null,
   ) {
+    // Reject unsupported providers with 400 before any workspace-scoped
+    // lookup/create could hit the IntegrationProvider enum constraint.
+    if (!DEFAULT_PROVIDERS.includes(provider)) {
+      throw new BadRequestException(
+        `Unsupported integration provider "${provider}". Expected one of: ${DEFAULT_PROVIDERS.join(', ')}`,
+      );
+    }
     if (!workspaceId) {
       return this.ensureProviderConfig(provider);
     }
@@ -232,9 +239,12 @@ export class IntegrationsService {
   async dispatchTeamsAdaptiveCard(
     leaveId: string,
     payload: Record<string, any>,
+    workspaceId?: string | null,
   ) {
     try {
-      const config = await this.ensureProviderConfig('TEAMS');
+      // RC-4: resolve the tenant's config (simulateFailure lives there) with
+      // fallback to the global config.
+      const config = await this.ensureProviderConfig('TEAMS', workspaceId);
       if (!config.enabled) {
         return {
           status: 'DISABLED' as const,
@@ -277,7 +287,7 @@ export class IntegrationsService {
         },
       });
 
-      return await this.executeOutboxDelivery(event.id);
+      return await this.executeOutboxDelivery(event.id, false, workspaceId);
     } catch (err: any) {
       this.logger.warn(
         `Non-blocking Teams dispatch error for leave ${leaveId}: ${err?.message}`,
@@ -304,9 +314,10 @@ export class IntegrationsService {
       endDate: Date;
     },
     action: 'UPSERT' | 'DELETE',
+    workspaceId?: string | null,
   ) {
     try {
-      const config = await this.ensureProviderConfig('OUTLOOK');
+      const config = await this.ensureProviderConfig('OUTLOOK', workspaceId);
       if (!config.enabled) {
         return {
           status: 'DISABLED' as const,
@@ -385,7 +396,7 @@ export class IntegrationsService {
         },
       });
 
-      return await this.executeOutboxDelivery(event.id, true);
+      return await this.executeOutboxDelivery(event.id, true, workspaceId);
     } catch (err: any) {
       this.logger.warn(
         `Non-blocking Outlook sync error for leave ${leave.id}: ${err?.message}`,
@@ -401,7 +412,11 @@ export class IntegrationsService {
   /**
    * Executes or retries delivery of an outbox event with idempotency protection.
    */
-  async executeOutboxDelivery(eventId: string, allowUpdateIfDelivered = false) {
+  async executeOutboxDelivery(
+    eventId: string,
+    allowUpdateIfDelivered = false,
+    workspaceId?: string | null,
+  ) {
     const event = await this.prisma.integrationOutboxEvent.findUnique({
       where: { id: eventId },
     });
@@ -422,7 +437,7 @@ export class IntegrationsService {
       };
     }
 
-    const config = await this.ensureProviderConfig(event.provider);
+    const config = await this.ensureProviderConfig(event.provider, workspaceId);
     const now = new Date();
 
     if (config.simulateFailure) {
@@ -517,7 +532,7 @@ export class IntegrationsService {
     });
   }
 
-  async retryFailedOutboxEvents() {
+  async retryFailedOutboxEvents(workspaceId?: string | null) {
     const failedEvents = await this.prisma.integrationOutboxEvent.findMany({
       where: { status: { in: ['FAILED', 'PENDING'] } },
       orderBy: { createdAt: 'asc' },
@@ -525,7 +540,7 @@ export class IntegrationsService {
 
     const results = [];
     for (const ev of failedEvents) {
-      const res = await this.executeOutboxDelivery(ev.id);
+      const res = await this.executeOutboxDelivery(ev.id, false, workspaceId);
       results.push(res);
     }
 

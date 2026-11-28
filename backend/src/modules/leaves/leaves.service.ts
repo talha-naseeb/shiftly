@@ -380,6 +380,7 @@ export class LeavesService {
       teamsDispatchResult = await this.integrations.dispatchTeamsAdaptiveCard(
         leaveRequest.id,
         teamsCardPayload,
+        workspaceId,
       );
       if (teamsDispatchResult?.externalMessageId) {
         leaveRequest.teamsAdaptiveCardMessageId =
@@ -844,6 +845,7 @@ export class LeavesService {
       outlookSyncResult = await this.integrations.syncOutlookCalendarEvent(
         finalResult,
         'UPSERT',
+        workspaceId,
       );
       if (outlookSyncResult?.externalMessageId) {
         finalResult.outlookCalendarEventId =
@@ -1012,6 +1014,7 @@ export class LeavesService {
       outlookCancelResult = await this.integrations.syncOutlookCalendarEvent(
         leaveRequest,
         'DELETE',
+        workspaceId,
       );
       cancelledResult.outlookCalendarEventId = null;
     }
@@ -1209,6 +1212,7 @@ export class LeavesService {
       outlookSync = await this.integrations.syncOutlookCalendarEvent(
         updated,
         'UPSERT',
+        workspaceId,
       );
       if (outlookSync?.externalMessageId) {
         updated.outlookCalendarEventId = outlookSync.externalMessageId;

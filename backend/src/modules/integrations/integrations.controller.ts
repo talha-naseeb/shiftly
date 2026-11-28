@@ -93,8 +93,11 @@ export class IntegrationsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Retry a specific integration outbox event idempotently' })
-  async retryOutboxEvent(@Param('id') id: string) {
-    return this.integrationsService.executeOutboxDelivery(id);
+  async retryOutboxEvent(
+    @Param('id') id: string,
+    @CurrentUser() actor: AuthenticatedUser,
+  ) {
+    return this.integrationsService.executeOutboxDelivery(id, false, actor.workspaceId);
   }
 
   @Post('admin/retry-all')
@@ -102,7 +105,7 @@ export class IntegrationsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Retry all failed/pending integration outbox events' })
-  async retryAllFailed() {
-    return this.integrationsService.retryFailedOutboxEvents();
+  async retryAllFailed(@CurrentUser() actor: AuthenticatedUser) {
+    return this.integrationsService.retryFailedOutboxEvents(actor.workspaceId);
   }
 }

@@ -70,6 +70,18 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
     expect(loginBody.entitlements.payroll).toBe(true);
 
     const platformLogin = await loginAs(platformAdmin.email);
+    // Backfill claims pre-tenant legacy records; seed one unassigned branch
+    // because the fixture branch already lives in the default workspace.
+    await testPrisma.branch.create({
+      data: {
+        name: 'Legacy Dammam',
+        nameAr: 'الدمام',
+        city: 'Dammam',
+        cityAr: 'الدمام',
+        latitude: 26.4207,
+        longitude: 50.0888,
+      },
+    });
     const backfillRes = await request(app.getHttpServer())
       .post('/api/workspaces/backfill')
       .set('Authorization', `Bearer ${platformLogin.accessToken}`)
