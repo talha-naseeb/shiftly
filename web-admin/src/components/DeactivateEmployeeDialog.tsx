@@ -1,7 +1,11 @@
-import React, { useState } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import type { AdminEmployee } from '../data/mockAdminData';
 import { deactivateEmployee, reactivateEmployee } from '../api/employeesApi';
+import { ModalShell } from './ui/ModalShell';
+import { Button } from './ui/Button';
+import { StateNotice } from './ui/StateNotice';
+import { FormField, textareaClassName } from './ui/FormControls';
 
 interface DeactivateEmployeeDialogProps {
   employee: AdminEmployee;
@@ -19,6 +23,7 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
   onClose,
   onDone,
 }) => {
+  const formId = useId();
   const isDeactivation = employee.status !== 'INACTIVE';
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
@@ -68,40 +73,64 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-macq-borderDark/60 dark:bg-macq-cardDark">
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={isArabic ? 'إغلاق مربع الحوار' : 'Close dialog'}
-          className="absolute end-4 top-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
-        >
-          <X size={18} />
-        </button>
-
-        <div className="mb-1 flex items-center gap-2">
+    <ModalShell
+      open={true}
+      onClose={onClose}
+      maxWidthClass="max-w-md"
+      closeLabel={isArabic ? 'إغلاق مربع الحوار' : 'Close dialog'}
+      title={
+        <span className="flex items-center gap-2">
           <AlertTriangle
             size={18}
-            className={isDeactivation ? 'text-rose-500' : 'text-emerald-500'}
+            aria-hidden="true"
+            className={
+              isDeactivation
+                ? 'text-rose-600 dark:text-rose-400'
+                : 'text-emerald-600 dark:text-emerald-400'
+            }
           />
-          <h3 className="text-base font-extrabold text-slate-900 dark:text-white">{title}</h3>
-        </div>
-        <p className="mb-4 text-xs text-slate-500 dark:text-slate-400">
+          <span>{title}</span>
+        </span>
+      }
+      subtitle={
+        <span className="tabular-nums">
           {employee.name} • {employee.employeeId}
-        </p>
-
-        <div
-          className={`mb-4 rounded-xl border px-3 py-2 text-[11px] font-semibold leading-relaxed ${
-            isDeactivation
-              ? 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300'
-              : 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300'
-          }`}
-        >
+        </span>
+      }
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" size="md" onClick={onClose} disabled={pending}>
+            {isArabic ? 'إلغاء' : 'Cancel'}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant={isDeactivation ? 'danger' : 'primary'}
+            size="md"
+            loading={pending}
+            className={
+              !isDeactivation
+                ? 'bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 focus-visible:ring-emerald-600'
+                : undefined
+            }
+          >
+            {pending
+              ? isArabic
+                ? 'جارٍ التنفيذ…'
+                : 'Working…'
+              : isDeactivation
+                ? isArabic
+                  ? 'تأكيد إلغاء التنشيط'
+                  : 'Confirm deactivation'
+                : isArabic
+                  ? 'تأكيد إعادة التنشيط'
+                  : 'Confirm reactivation'}
+          </Button>
+        </div>
+      }
+    >
+      <div className="space-y-4">
+        <StateNotice tone={isDeactivation ? 'error' : 'success'} role="status">
           {isDeactivation
             ? isArabic
               ? 'سيتم إلغاء جميع طلبات الإجازة المعلّقة وإنهاء جلسات الموظف النشطة. سيفقد الموظف الوصول فوراً.'
@@ -109,84 +138,43 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
             : isArabic
               ? 'سيستعيد الموظف إمكانية تسجيل الدخول. لن تُستعاد طلبات الإجازة الملغاة.'
               : 'The employee regains sign-in access. Previously cancelled leave requests are not restored.'}
-        </div>
+        </StateNotice>
 
         {isDeactivation && typeof pendingApprovals === 'number' && pendingApprovals > 0 && (
-          <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold leading-relaxed text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-            {isArabic
-              ? `لدى هذا المدير ${pendingApprovals} طلب موافقة معلّق. ستبقى هذه الطلبات في قائمة الموارد البشرية بعد إلغاء التفعيل.`
-              : `This manager has ${pendingApprovals} pending approval(s). Those requests stay in HR's queue after deactivation.`}
-          </p>
+          <StateNotice tone="warning">
+            <span className="tabular-nums">
+              {isArabic
+                ? `لدى هذا المدير ${pendingApprovals} طلب موافقة معلّق. ستبقى هذه الطلبات في قائمة الموارد البشرية بعد إلغاء التفعيل.`
+                : `This manager has ${pendingApprovals} pending approval(s). Those requests stay in HR's queue after deactivation.`}
+            </span>
+          </StateNotice>
         )}
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
-          <div>
-            <label
-              htmlFor="status-reason"
-              className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-300"
-            >
-              {isArabic ? 'السبب' : 'Reason'}
-            </label>
+        <form id={formId} onSubmit={(event) => void handleSubmit(event)} className="space-y-3">
+          <FormField
+            label={isArabic ? 'السبب' : 'Reason'}
+            htmlFor="status-reason"
+            required
+            error={reasonError}
+            hint={`${reason.trim().length}/300`}
+          >
             <textarea
               id="status-reason"
               value={reason}
               rows={3}
               maxLength={300}
+              aria-invalid={Boolean(reasonError) || undefined}
               onChange={(event) => setReason(event.target.value)}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-macq-orange/40 dark:border-slate-800 dark:bg-macq-surfaceDark dark:text-white"
+              className={textareaClassName}
               placeholder={
                 isArabic ? 'اذكر سبب الإجراء (3–300 حرف)' : 'Record the reason (3–300 characters)'
               }
             />
-            <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-              {reason.trim().length}/300
-            </p>
-            {reasonError && (
-              <p className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-                {reasonError}
-              </p>
-            )}
-          </div>
+          </FormField>
 
-          {submitError && (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-              {submitError}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={pending}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-macq-borderDark/60 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {isArabic ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={pending}
-              className={`rounded-xl px-4 py-2 text-xs font-bold text-white shadow-md transition-all disabled:cursor-not-allowed disabled:opacity-60 ${
-                isDeactivation
-                  ? 'bg-rose-600 shadow-rose-600/20 hover:bg-rose-500'
-                  : 'bg-emerald-600 shadow-emerald-600/20 hover:bg-emerald-500'
-              }`}
-            >
-              {pending
-                ? isArabic
-                  ? 'جارٍ التنفيذ…'
-                  : 'Working…'
-                : isDeactivation
-                  ? isArabic
-                    ? 'تأكيد إلغاء التنشيط'
-                    : 'Confirm deactivation'
-                  : isArabic
-                    ? 'تأكيد إعادة التنشيط'
-                    : 'Confirm reactivation'}
-            </button>
-          </div>
+          {submitError && <StateNotice tone="error">{submitError}</StateNotice>}
         </form>
       </div>
-    </div>
+    </ModalShell>
   );
 };

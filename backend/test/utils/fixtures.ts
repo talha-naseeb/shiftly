@@ -4,10 +4,15 @@ import * as bcrypt from 'bcryptjs';
 export const TEST_PASSWORD = 'Password123!';
 
 export async function createBranch(prisma: PrismaClient, name = 'Riyadh HQ') {
-  return prisma.branch.upsert({
-    where: { name },
-    update: {},
-    create: {
+  // Branch name is now unique per workspace (@@unique([workspaceId, name])),
+  // so it can no longer be used alone as an upsert key. The test branch has
+  // no workspace, so look it up by name + null workspace instead.
+  const existing = await prisma.branch.findFirst({
+    where: { name, workspaceId: null },
+  });
+  if (existing) return existing;
+  return prisma.branch.create({
+    data: {
       name,
       nameAr: name,
       city: 'Riyadh',

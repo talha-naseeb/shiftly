@@ -990,7 +990,7 @@ describe('Web Admin UI state guards', () => {
 
     // Switch to uncached /attendance (attendance resolves fast)
     const attendanceTabBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Live Attendance Radar'),
+      b.textContent?.includes('Attendance'),
     ) as HTMLButtonElement;
     await act(async () => {
       attendanceTabBtn.click();

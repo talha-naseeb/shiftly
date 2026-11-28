@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useId, useState } from 'react';
 import type { AdminBranch, AdminEmployee } from '../data/mockAdminData';
 import type { EmployeeDraft } from '../services/employeeForm';
 import { toCreateEmployeePayload, validateEmployeeDraft } from '../services/employeeForm';
 import { createEmployee, updateEmployee } from '../api/employeesApi';
 import { getStoredAdminSession } from '../api/adminSession';
+import { DrawerShell } from './ui/DrawerShell';
+import { Button } from './ui/Button';
+import { StateNotice } from './ui/StateNotice';
+import { FormField, inputClassName, selectClassName } from './ui/FormControls';
+import { cn } from './ui/cn';
 
 interface EmployeeFormDrawerProps {
   mode: 'create' | 'edit';
@@ -15,11 +19,6 @@ interface EmployeeFormDrawerProps {
   onClose: () => void;
   onSaved: (temporaryPassword?: string, employeeName?: string) => Promise<void> | void;
 }
-
-const FIELD_CLASS =
-  'w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-macq-surfaceDark border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-macq-orange/40 disabled:opacity-60 disabled:cursor-not-allowed';
-
-const LABEL_CLASS = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1';
 
 // `validateEmployeeDraft` returns English copy (pinned by its tests); translate at render.
 const ARABIC_VALIDATION_MESSAGES: Record<string, string> = {
@@ -77,6 +76,7 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
   onClose,
   onSaved,
 }) => {
+  const formId = useId();
   const [draft, setDraft] = useState<EmployeeDraft>(() => seedDraft(employee));
   const [isRemoteAllowed, setIsRemoteAllowed] = useState(
     employee?.isRemoteAllowed ?? false,
@@ -137,15 +137,10 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
     }
   };
 
-  const fieldError = (key: keyof EmployeeDraft) => {
+  const localizedError = (key: keyof EmployeeDraft): string | null => {
     const message = errors[key];
     if (!message) return null;
-    const localized = isArabic ? ARABIC_VALIDATION_MESSAGES[key] ?? message : message;
-    return (
-      <p className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-        {localized}
-      </p>
-    );
+    return isArabic ? ARABIC_VALIDATION_MESSAGES[key] ?? message : message;
   };
 
   const title = isEdit
@@ -164,294 +159,283 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
       : 'A temporary password will be issued and shown once.';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
+    <DrawerShell
+      open={true}
+      onClose={onClose}
+      widthClass="max-w-xl"
+      closeLabel={isArabic ? 'إغلاق النموذج' : 'Close form'}
+      title={
+        <span className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full bg-brand-500" aria-hidden="true" />
+          <span>{title}</span>
+        </span>
+      }
+      subtitle={subtitle}
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" size="md" onClick={onClose} disabled={pending}>
+            {isArabic ? 'إلغاء' : 'Cancel'}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" size="md" loading={pending}>
+            {pending
+              ? isArabic
+                ? 'جارٍ الحفظ…'
+                : 'Saving…'
+              : isEdit
+                ? isArabic
+                  ? 'حفظ التغييرات'
+                  : 'Save changes'
+                : isArabic
+                  ? 'إنشاء الموظف'
+                  : 'Create employee'}
+          </Button>
+        </div>
+      }
     >
-      <div className="h-full w-full max-w-xl overflow-y-auto bg-white dark:bg-macq-cardDark border-s border-slate-200 dark:border-macq-borderDark/60 shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-macq-borderDark/60 bg-white/95 dark:bg-macq-cardDark/95 px-4 sm:px-6 py-4 backdrop-blur">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-macq-orange" />
-              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                {title}
-              </h3>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{subtitle}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isArabic ? 'إغلاق النموذج' : 'Close form'}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+      <form id={formId} onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            label={isArabic ? 'الرقم الوظيفي' : 'Employee ID'}
+            htmlFor="emp-id"
+            error={localizedError('employeeId')}
           >
-            <X size={18} />
-          </button>
+            <input
+              id="emp-id"
+              type="text"
+              value={draft.employeeId}
+              disabled={isEdit}
+              aria-invalid={Boolean(errors.employeeId) || undefined}
+              onChange={(event) => setField('employeeId', event.target.value)}
+              className={cn(inputClassName, 'tabular-nums')}
+              placeholder="EMP-006"
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'البريد الإلكتروني للعمل' : 'Work email'}
+            htmlFor="emp-email"
+            error={localizedError('email')}
+          >
+            <input
+              id="emp-email"
+              type="email"
+              value={draft.email}
+              disabled={isEdit}
+              aria-invalid={Boolean(errors.email) || undefined}
+              onChange={(event) => setField('email', event.target.value)}
+              className={inputClassName}
+              placeholder="name@email.com"
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'الاسم الأول' : 'First name'}
+            htmlFor="emp-first"
+            error={localizedError('firstName')}
+          >
+            <input
+              id="emp-first"
+              type="text"
+              value={draft.firstName}
+              aria-invalid={Boolean(errors.firstName) || undefined}
+              onChange={(event) => setField('firstName', event.target.value)}
+              className={inputClassName}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'اسم العائلة' : 'Last name'}
+            htmlFor="emp-last"
+            error={localizedError('lastName')}
+          >
+            <input
+              id="emp-last"
+              type="text"
+              value={draft.lastName}
+              aria-invalid={Boolean(errors.lastName) || undefined}
+              onChange={(event) => setField('lastName', event.target.value)}
+              className={inputClassName}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'القسم' : 'Department'}
+            htmlFor="emp-department"
+            error={localizedError('department')}
+          >
+            <input
+              id="emp-department"
+              type="text"
+              value={draft.department}
+              aria-invalid={Boolean(errors.department) || undefined}
+              onChange={(event) => setField('department', event.target.value)}
+              className={inputClassName}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'المسمى الوظيفي' : 'Job title'}
+            htmlFor="emp-title"
+            error={localizedError('jobTitle')}
+          >
+            <input
+              id="emp-title"
+              type="text"
+              value={draft.jobTitle}
+              aria-invalid={Boolean(errors.jobTitle) || undefined}
+              onChange={(event) => setField('jobTitle', event.target.value)}
+              className={inputClassName}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'الصلاحية' : 'Role'}
+            htmlFor="emp-role"
+            hint={
+              isEdit
+                ? isArabic
+                  ? 'غيّر الصلاحية من تغيير التوظيف.'
+                  : 'Change the role from Employment change.'
+                : undefined
+            }
+          >
+            <select
+              id="emp-role"
+              value={draft.role}
+              disabled={isEdit}
+              onChange={(event) => setField('role', event.target.value as EmployeeDraft['role'])}
+              className={cn(selectClassName, 'w-full')}
+            >
+              {!roleOptions.includes(draft.role) && (
+                <option value={draft.role} disabled>
+                  {draft.role}
+                </option>
+              )}
+              {roleOptions.map((role) => (
+                <option key={role} value={role}>
+                  {role}
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          <FormField label={isArabic ? 'الفرع' : 'Branch'} htmlFor="emp-branch">
+            <select
+              id="emp-branch"
+              value={draft.branchId}
+              disabled={isEdit}
+              onChange={(event) => setField('branchId', event.target.value)}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="">{isArabic ? 'بدون فرع' : 'Unassigned'}</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {isArabic ? branch.nameAr : branch.name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          <FormField label={isArabic ? 'المدير المباشر' : 'Reporting manager'} htmlFor="emp-manager">
+            <select
+              id="emp-manager"
+              value={draft.managerId}
+              disabled={isEdit}
+              onChange={(event) => setField('managerId', event.target.value)}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="">{isArabic ? 'بدون مدير' : 'No manager'}</option>
+              {managers.map((manager) => (
+                <option key={manager.id} value={manager.id}>
+                  {manager.name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'الراتب الأساسي (ر.س)' : 'Basic salary (SAR)'}
+            htmlFor="emp-basic"
+            error={localizedError('basicSalarySar')}
+          >
+            <input
+              id="emp-basic"
+              type="number"
+              min={0}
+              step="0.01"
+              value={draft.basicSalarySar}
+              disabled={isEdit}
+              aria-invalid={Boolean(errors.basicSalarySar) || undefined}
+              onChange={(event) => setField('basicSalarySar', event.target.value)}
+              className={cn(inputClassName, 'tabular-nums')}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'بدل السكن (ر.س)' : 'Housing allowance (SAR)'}
+            htmlFor="emp-housing"
+          >
+            <input
+              id="emp-housing"
+              type="number"
+              min={0}
+              step="0.01"
+              value={draft.housingAllowanceSar}
+              disabled={isEdit}
+              onChange={(event) => setField('housingAllowanceSar', event.target.value)}
+              className={cn(inputClassName, 'tabular-nums')}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'بدل النقل (ر.س)' : 'Transport allowance (SAR)'}
+            htmlFor="emp-transport"
+          >
+            <input
+              id="emp-transport"
+              type="number"
+              min={0}
+              step="0.01"
+              value={draft.transportAllowanceSar}
+              disabled={isEdit}
+              onChange={(event) => setField('transportAllowanceSar', event.target.value)}
+              className={cn(inputClassName, 'tabular-nums')}
+            />
+          </FormField>
         </div>
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4 px-4 sm:px-6 py-5">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="emp-id" className={LABEL_CLASS}>
-                {isArabic ? 'الرقم الوظيفي' : 'Employee ID'}
-              </label>
-              <input
-                id="emp-id"
-                type="text"
-                value={draft.employeeId}
-                disabled={isEdit}
-                onChange={(event) => setField('employeeId', event.target.value)}
-                className={FIELD_CLASS}
-                placeholder="EMP-006"
-              />
-              {fieldError('employeeId')}
-            </div>
-            <div>
-              <label htmlFor="emp-email" className={LABEL_CLASS}>
-                {isArabic ? 'البريد الإلكتروني للعمل' : 'Work email'}
-              </label>
-              <input
-                id="emp-email"
-                type="email"
-                value={draft.email}
-                disabled={isEdit}
-                onChange={(event) => setField('email', event.target.value)}
-                className={FIELD_CLASS}
-                placeholder="name@email.com"
-              />
-              {fieldError('email')}
-            </div>
-            <div>
-              <label htmlFor="emp-first" className={LABEL_CLASS}>
-                {isArabic ? 'الاسم الأول' : 'First name'}
-              </label>
-              <input
-                id="emp-first"
-                type="text"
-                value={draft.firstName}
-                onChange={(event) => setField('firstName', event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {fieldError('firstName')}
-            </div>
-            <div>
-              <label htmlFor="emp-last" className={LABEL_CLASS}>
-                {isArabic ? 'اسم العائلة' : 'Last name'}
-              </label>
-              <input
-                id="emp-last"
-                type="text"
-                value={draft.lastName}
-                onChange={(event) => setField('lastName', event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {fieldError('lastName')}
-            </div>
-            <div>
-              <label htmlFor="emp-department" className={LABEL_CLASS}>
-                {isArabic ? 'القسم' : 'Department'}
-              </label>
-              <input
-                id="emp-department"
-                type="text"
-                value={draft.department}
-                onChange={(event) => setField('department', event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {fieldError('department')}
-            </div>
-            <div>
-              <label htmlFor="emp-title" className={LABEL_CLASS}>
-                {isArabic ? 'المسمى الوظيفي' : 'Job title'}
-              </label>
-              <input
-                id="emp-title"
-                type="text"
-                value={draft.jobTitle}
-                onChange={(event) => setField('jobTitle', event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {fieldError('jobTitle')}
-            </div>
-            <div>
-              <label htmlFor="emp-role" className={LABEL_CLASS}>
-                {isArabic ? 'الصلاحية' : 'Role'}
-              </label>
-              <select
-                id="emp-role"
-                value={draft.role}
-                disabled={isEdit}
-                onChange={(event) => setField('role', event.target.value as EmployeeDraft['role'])}
-                className={FIELD_CLASS}
-              >
-                {!roleOptions.includes(draft.role) && (
-                  <option value={draft.role} disabled>
-                    {draft.role}
-                  </option>
-                )}
-                {roleOptions.map((role) => (
-                  <option key={role} value={role}>
-                    {role}
-                  </option>
-                ))}
-              </select>
-              {isEdit && (
-                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                  {isArabic ? 'غيّر الصلاحية من تغيير التوظيف.' : 'Change the role from Employment change.'}
-                </p>
-              )}
-            </div>
-            <div>
-              <label htmlFor="emp-branch" className={LABEL_CLASS}>
-                {isArabic ? 'الفرع' : 'Branch'}
-              </label>
-              <select
-                id="emp-branch"
-                value={draft.branchId}
-                disabled={isEdit}
-                onChange={(event) => setField('branchId', event.target.value)}
-                className={FIELD_CLASS}
-              >
-                <option value="">{isArabic ? 'بدون فرع' : 'Unassigned'}</option>
-                {branches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {isArabic ? branch.nameAr : branch.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="emp-manager" className={LABEL_CLASS}>
-                {isArabic ? 'المدير المباشر' : 'Reporting manager'}
-              </label>
-              <select
-                id="emp-manager"
-                value={draft.managerId}
-                disabled={isEdit}
-                onChange={(event) => setField('managerId', event.target.value)}
-                className={FIELD_CLASS}
-              >
-                <option value="">{isArabic ? 'بدون مدير' : 'No manager'}</option>
-                {managers.map((manager) => (
-                  <option key={manager.id} value={manager.id}>
-                    {manager.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="emp-basic" className={LABEL_CLASS}>
-                {isArabic ? 'الراتب الأساسي (ر.س)' : 'Basic salary (SAR)'}
-              </label>
-              <input
-                id="emp-basic"
-                type="number"
-                min={0}
-                step="0.01"
-                value={draft.basicSalarySar}
-                disabled={isEdit}
-                onChange={(event) => setField('basicSalarySar', event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {fieldError('basicSalarySar')}
-            </div>
-            <div>
-              <label htmlFor="emp-housing" className={LABEL_CLASS}>
-                {isArabic ? 'بدل السكن (ر.س)' : 'Housing allowance (SAR)'}
-              </label>
-              <input
-                id="emp-housing"
-                type="number"
-                min={0}
-                step="0.01"
-                value={draft.housingAllowanceSar}
-                disabled={isEdit}
-                onChange={(event) => setField('housingAllowanceSar', event.target.value)}
-                className={FIELD_CLASS}
-              />
-            </div>
-            <div>
-              <label htmlFor="emp-transport" className={LABEL_CLASS}>
-                {isArabic ? 'بدل النقل (ر.س)' : 'Transport allowance (SAR)'}
-              </label>
-              <input
-                id="emp-transport"
-                type="number"
-                min={0}
-                step="0.01"
-                value={draft.transportAllowanceSar}
-                disabled={isEdit}
-                onChange={(event) => setField('transportAllowanceSar', event.target.value)}
-                className={FIELD_CLASS}
-              />
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 rounded-xl border border-slate-200 dark:border-macq-borderDark/60 px-4 py-3">
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={draft.isSaudi}
-                onChange={(event) => setField('isSaudi', event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 accent-macq-orange"
-              />
+        <div className="flex flex-col gap-3 rounded-xl border border-line bg-surface-subtle/40 px-4 py-3">
+          <label className="flex items-center gap-2.5 text-xs font-semibold text-ink-primary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={draft.isSaudi}
+              onChange={(event) => setField('isSaudi', event.target.checked)}
+              className="h-4 w-4 rounded border-line accent-brand-600 dark:accent-brand-400"
+            />
+            <span>
               {isArabic ? 'مواطن سعودي (يُطبق التأمينات)' : 'Saudi citizen (GOSI applies)'}
-            </label>
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isRemoteAllowed}
-                onChange={(event) => setIsRemoteAllowed(event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 accent-macq-orange"
-              />
-              {isArabic ? 'مؤهل للعمل عن بُعد' : 'Remote work eligible'}
-            </label>
-            {isEdit && (
-              <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                {isArabic
-                  ? 'الراتب والفرع والمدير تُعدّل من خلال تغيير التوظيف.'
-                  : 'Salary, branch, and reporting manager are changed from Employment change.'}
-              </p>
-            )}
-          </div>
-
-          {formError && (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-              {formError}
+            </span>
+          </label>
+          <label className="flex items-center gap-2.5 text-xs font-semibold text-ink-primary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isRemoteAllowed}
+              onChange={(event) => setIsRemoteAllowed(event.target.checked)}
+              className="h-4 w-4 rounded border-line accent-brand-600 dark:accent-brand-400"
+            />
+            <span>{isArabic ? 'مؤهل للعمل عن بُعد' : 'Remote work eligible'}</span>
+          </label>
+          {isEdit && (
+            <p className="text-xs text-ink-muted">
+              {isArabic
+                ? 'الراتب والفرع والمدير تُعدّل من خلال تغيير التوظيف.'
+                : 'Salary, branch, and reporting manager are changed from Employment change.'}
             </p>
           )}
+        </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 dark:border-macq-borderDark/60 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={pending}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-macq-borderDark/60 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {isArabic ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={pending}
-              className="rounded-xl bg-macq-orange px-4 py-2 text-xs font-bold text-white shadow-md shadow-macq-orange/20 transition-all hover:bg-macq-orange/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending
-                ? isArabic
-                  ? 'جارٍ الحفظ…'
-                  : 'Saving…'
-                : isEdit
-                  ? isArabic
-                    ? 'حفظ التغييرات'
-                    : 'Save changes'
-                  : isArabic
-                    ? 'إنشاء الموظف'
-                    : 'Create employee'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {formError && <StateNotice tone="error">{formError}</StateNotice>}
+      </form>
+    </DrawerShell>
   );
 };

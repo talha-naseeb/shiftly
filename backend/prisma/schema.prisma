@@ -229,15 +229,19 @@ model User {
   @@index([role])
   @@index([managerId])
   @@index([branchId])
+  @@index([reportsToId])
+  @@index([department])
+  @@index([isActive, department])
+  @@index([isActive, branchId])
 }
 
 model Branch {
   id                   String     @id @default(uuid())
   workspaceId          String?
   workspace            Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
-  name                 String     @unique
+  name                 String
   nameAr               String
-  code                 String?    @unique
+  code                 String?
   city                 String
   cityAr               String
   address              String?
@@ -255,7 +259,10 @@ model Branch {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, name])
+  @@unique([workspaceId, code])
   @@index([workspaceId])
+  @@index([workspaceId, isActive])
 }
 
 model AttendanceRecord {
@@ -320,6 +327,8 @@ model AttendanceRecord {
   @@index([userId])
   @@index([status])
   @@index([dayId])
+  @@index([workspaceId, dateIso])
+  @@index([userId, timestamp])
 }
 
 model AttendanceDay {
@@ -360,6 +369,7 @@ model AttendanceDay {
   @@index([workspaceId, dateIso])
   @@index([dateIso])
   @@index([status])
+  @@index([workspaceId, status])
 }
 
 model RemoteWorkRequest {
@@ -424,6 +434,7 @@ model AttendanceException {
 
   @@index([dayId])
   @@index([status])
+  @@index([status, createdAt])
 }
 
 model LeaveBalance {
@@ -508,6 +519,8 @@ model LeaveRequest {
   @@index([status])
   @@index([stage])
   @@index([startDate, endDate])
+  @@index([workspaceId, status])
+  @@index([userId, createdAt])
 }
 
 model LeaveBalanceLedger {
@@ -536,14 +549,17 @@ model LeaveBalanceLedger {
 }
 
 model CompanyHoliday {
-  id        String   @id @default(uuid())
-  name      String
-  nameAr    String?
-  dateIso   String   @unique // YYYY-MM-DD
-  isOffDay  Boolean  @default(true)
-  country   String   @default("SA")
-  createdAt DateTime @default(now())
+  id          String     @id @default(uuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  name        String
+  nameAr      String?
+  dateIso     String // YYYY-MM-DD
+  isOffDay    Boolean    @default(true)
+  country     String     @default("SA")
+  createdAt   DateTime   @default(now())
 
+  @@unique([workspaceId, dateIso])
   @@index([dateIso])
 }
 
@@ -580,6 +596,7 @@ model AuditLog {
   @@index([workspaceId])
   @@index([actorUserId])
   @@index([action])
+  @@index([workspaceId, createdAt])
 }
 
 model AuthSession {
@@ -708,7 +725,7 @@ model PayrollRun {
   id          String           @id @default(uuid())
   workspaceId String?
   workspace   Workspace?       @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
-  period      String           @unique // YYYY-MM
+  period      String // YYYY-MM
   status      PayrollRunStatus @default(PREPARED)
 
   currency                String @default("SAR")
@@ -747,8 +764,10 @@ model PayrollRun {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, period])
   @@index([workspaceId])
   @@index([status])
+  @@index([workspaceId, status])
 }
 
 model Payslip {
@@ -837,7 +856,9 @@ enum IntegrationEventStatus {
 
 model IntegrationConfig {
   id                String              @id @default(uuid())
-  provider          IntegrationProvider @unique
+  workspaceId       String?
+  workspace         Workspace?          @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  provider          IntegrationProvider
   enabled           Boolean             @default(true)
   webhookUrl        String?
   tenantId          String?
@@ -846,6 +867,9 @@ model IntegrationConfig {
   lastFailureAt     DateTime?
   lastErrorMessage  String?
   updatedAt         DateTime            @updatedAt
+
+  @@unique([workspaceId, provider])
+  @@index([workspaceId])
 }
 
 model IntegrationOutboxEvent {
@@ -890,13 +914,18 @@ enum ClaimStage {
 
 model ReimbursementPolicy {
   id                String        @id @default(uuid())
-  category          ClaimCategory @unique
+  workspaceId       String?
+  workspace         Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  category          ClaimCategory
   monthlyCapHalalas Int
   annualCapHalalas  Int
   requiresReceipt   Boolean       @default(true)
   allowDirectToHr   Boolean       @default(false)
   isActive          Boolean       @default(true)
   updatedAt         DateTime      @updatedAt
+
+  @@unique([workspaceId, category])
+  @@index([workspaceId])
 }
 
 model ReimbursementClaim {
@@ -943,6 +972,8 @@ model ReimbursementClaim {
   @@index([userId, period])
   @@index([status, stage])
   @@index([payrollRunId])
+  @@index([workspaceId, status])
+  @@index([workspaceId, period])
 }
 
 enum DocumentType {
@@ -990,6 +1021,8 @@ model EmployeeDocument {
   @@index([userId, documentType])
   @@index([status])
   @@index([expiryDateIso])
+  @@index([workspaceId, status])
+  @@index([workspaceId, expiryDateIso])
 }
 
 // ============================================================================
@@ -1083,6 +1116,9 @@ model Workspace {
   payrollRuns         PayrollRun[]
   reimbursementClaims ReimbursementClaim[]
   employeeDocuments   EmployeeDocument[]
+  companyHolidays     CompanyHoliday[]
+  reimbursementPolicies ReimbursementPolicy[]
+  integrationConfigs  IntegrationConfig[]
   shifts              Shift[]
   shiftAssignments    ShiftAssignment[]
   onboardingTasks     OnboardingTask[]

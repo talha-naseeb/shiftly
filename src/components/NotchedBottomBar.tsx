@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 import { Feather } from '@expo/vector-icons';
 import { buildSmoothBezierCradleGeometry } from '../services/bottomNavGeometry';
-import { MACQUIRES_PALETTE, ThemeColors } from '../theme/colors';
+import { SHIFTLY_PALETTE, ThemeColors } from '../theme/colors';
 import { rtlRow, TYPOGRAPHY } from '../theme/typography';
 
 interface NotchedBottomBarProps {
@@ -79,7 +79,7 @@ export const NotchedBottomBar: React.FC<NotchedBottomBarProps> = ({
           style={[
             styles.fabButton,
             {
-              backgroundColor: colors.accent,
+              backgroundColor: colors.primary,
             },
           ]}
           onPress={onPressQuickRequest}
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     borderRadius: 28,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: MACQUIRES_PALETTE.orangePantone,
+    shadowColor: SHIFTLY_PALETTE.brand600,
     shadowOpacity: 0.38,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 5 },

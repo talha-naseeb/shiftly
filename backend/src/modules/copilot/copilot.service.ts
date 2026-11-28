@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 
@@ -21,7 +21,13 @@ export class CopilotService {
 
   async ask(question: string, actor: AuthenticatedUser): Promise<CopilotResponse> {
     const q = (question || '').trim().toLowerCase();
-    const workspaceFilter = actor.workspaceId ? { workspaceId: actor.workspaceId } : {};
+    // Fail closed: without a workspace context the copilot must not answer
+    // from unfiltered, cross-tenant data (audit F-11).
+    const workspaceId = actor.workspaceId;
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    const workspaceFilter = { workspaceId };
     const isHrOrAdmin = actor.role === 'HR_ADMIN' || actor.role === 'SUPER_ADMIN';
     const isManagerOrUp = isHrOrAdmin || actor.role === 'MANAGER';
 
@@ -55,7 +61,7 @@ export class CopilotService {
     if (q.includes('balance') || q.includes('my leave')) {
       const year = new Date().getFullYear();
       const balances = await this.prisma.leaveBalance.findMany({
-        where: { userId: actor.id, year },
+        where: { userId: actor.id, year, workspaceId },
         orderBy: { leaveType: 'asc' },
       });
       return {
@@ -104,10 +110,10 @@ export class CopilotService {
         this.prisma.remoteWorkRequest.count({
           where: {
             status: 'PENDING',
+            // RemoteWorkRequest has no workspaceId column: scope transitively
+            // via the requester's workspace membership.
             ...(isHrOrAdmin
-              ? actor.workspaceId
-                ? { user: { memberships: { some: { workspaceId: actor.workspaceId } } } }
-                : {}
+              ? { user: { memberships: { some: { workspaceId, status: 'ACTIVE' } } } }
               : { user: { managerId: actor.id } }),
           },
         }),
@@ -176,7 +182,8 @@ export class CopilotService {
       }
 
       const payslip = await this.prisma.payslip.findFirst({
-        where: { userId: actor.id },
+        // Payslip has no workspaceId column: scope via its payroll run.
+        where: { userId: actor.id, run: { workspaceId } },
         orderBy: { period: 'desc' },
         select: { period: true, grossSalaryHalalas: true, netSalaryHalalas: true, gosiEmployeeHalalas: true },
       });
@@ -198,7 +205,7 @@ export class CopilotService {
 
     if (q.includes('shift') || q.includes('schedule')) {
       const assignment = await this.prisma.shiftAssignment.findFirst({
-        where: { userId: actor.id, OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date() } }] },
+        where: { userId: actor.id, workspaceId, OR: [{ effectiveTo: null }, { effectiveTo: { gte: new Date() } }] },
         include: { shift: true },
         orderBy: { effectiveFrom: 'desc' },
       });

@@ -335,9 +335,7 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
           style={[
             styles.mapContainer,
             {
-              backgroundColor: colors.isDark
-                ? colors.surfaceSubtle
-                : '#E8EEF5',
+              backgroundColor: colors.surfaceSubtle,
             },
           ]}
         >

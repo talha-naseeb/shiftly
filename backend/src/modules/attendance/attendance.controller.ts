@@ -92,7 +92,7 @@ export class AttendanceController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() punchDto: PunchAttendanceDto,
   ) {
-    return this.attendanceService.punch(user.id, punchDto);
+    return this.attendanceService.punch(user.id, punchDto, user.workspaceId);
   }
 
   @Get('today')
@@ -123,7 +123,7 @@ export class AttendanceController {
   @Roles(UserRole.MANAGER, UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get pending remote work requests (Managers see direct reports; HR sees all)' })
   async getPendingRemoteRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.attendanceService.getPendingRemoteRequests(user.id, user.role);
+    return this.attendanceService.getPendingRemoteRequests(user.id, user.workspaceRole ?? user.role, user.workspaceId);
   }
 
   @Post('remote-requests/:id/decision')
@@ -135,7 +135,7 @@ export class AttendanceController {
     @Param('id') id: string,
     @Body() dto: DecideRemoteRequestDto,
   ) {
-    return this.attendanceService.decideRemoteRequest(user.id, user.role, id, dto);
+    return this.attendanceService.decideRemoteRequest(user.id, user.workspaceRole ?? user.role, id, dto, user.workspaceId);
   }
 
   // --- Exceptions Review ---
@@ -148,11 +148,12 @@ export class AttendanceController {
   @ApiQuery({ name: 'fromDate', required: false, type: String })
   @ApiQuery({ name: 'toDate', required: false, type: String })
   async getExceptions(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('status') status?: string,
     @Query('fromDate') fromDate?: string,
     @Query('toDate') toDate?: string,
   ) {
-    return this.attendanceService.getExceptions(status, fromDate, toDate);
+    return this.attendanceService.getExceptions(status, fromDate, toDate, user.workspaceId);
   }
 
   @Post('exceptions/:id/review')
@@ -164,7 +165,7 @@ export class AttendanceController {
     @Param('id') id: string,
     @Body() dto: ReviewExceptionDto,
   ) {
-    return this.attendanceService.reviewException(user.id, id, dto);
+    return this.attendanceService.reviewException(user.id, id, dto, user.workspaceId);
   }
 
   // --- Offline & Reporting Endpoints ---
@@ -200,7 +201,7 @@ export class AttendanceController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('date') date?: string,
   ) {
-    return this.attendanceService.getTeamAttendance(user.id, date);
+    return this.attendanceService.getTeamAttendance(user.id, date, user.workspaceId);
   }
 
   @Get('all')
@@ -208,8 +209,11 @@ export class AttendanceController {
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Company-wide attendance logs (HR & Super Admin only)' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
-  async getAllAttendance(@Query('limit') limit?: number) {
-    return this.attendanceService.getAllRecords(limit ? Number(limit) : 100);
+  async getAllAttendance(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: number,
+  ) {
+    return this.attendanceService.getAllRecords(limit ? Number(limit) : 100, user.workspaceId);
   }
 
   @Get('shifts')

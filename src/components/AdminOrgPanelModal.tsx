@@ -221,7 +221,7 @@ export const AdminOrgPanelModal: React.FC<AdminOrgPanelModalProps> = ({
                               {
                                 backgroundColor: isRemote
                                   ? 'rgba(16, 185, 129, 0.15)'
-                                  : 'rgba(0, 44, 82, 0.08)',
+                                  : colors.primarySoft,
                               },
                             ]}
                           >
@@ -487,15 +487,15 @@ export const AdminOrgPanelModal: React.FC<AdminOrgPanelModalProps> = ({
                             styles.stagePill,
                             {
                               backgroundColor: isApproved
-                                ? 'rgba(16, 185, 129, 0.15)'
-                                : 'rgba(254, 88, 0, 0.15)',
+                                ? colors.successBg
+                                : colors.warningBg,
                             },
                           ]}
                         >
                           <Text
                             style={[
                               styles.stagePillText,
-                              { color: isApproved ? '#10B981' : MACQUIRES_PALETTE.orangePantone },
+                              { color: isApproved ? colors.successText : colors.warningText },
                             ]}
                           >
                             {isApproved

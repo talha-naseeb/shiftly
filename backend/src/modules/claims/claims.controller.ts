@@ -45,7 +45,11 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('period') period?: string,
   ) {
-    return this.claimsService.getPoliciesForUser(user.id, period);
+    return this.claimsService.getPoliciesForUser(
+      user.id,
+      period,
+      user.workspaceId,
+    );
   }
 
   @Patch('policies/:category')
@@ -59,7 +63,12 @@ export class ClaimsController {
     @Param('category') category: ClaimCategory,
     @Body() dto: UpdateClaimPolicyDto,
   ) {
-    return this.claimsService.updatePolicy(category, dto, user.id);
+    return this.claimsService.updatePolicy(
+      category,
+      dto,
+      user.id,
+      user.workspaceId,
+    );
   }
 
   @Post()
@@ -72,7 +81,7 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SubmitClaimDto,
   ) {
-    return this.claimsService.submitClaim(user.id, dto);
+    return this.claimsService.submitClaim(user.id, dto, user.workspaceId);
   }
 
   @Get('my')
@@ -89,7 +98,11 @@ export class ClaimsController {
       'Get pending reimbursement claims awaiting Manager (Stage 1) or HR (Stage 2) review',
   })
   async getPendingClaims(@CurrentUser() user: AuthenticatedUser) {
-    return this.claimsService.getPendingClaims(user.id, user.role);
+    return this.claimsService.getPendingClaims(
+      user.id,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+    );
   }
 
   @Get('admin')
@@ -99,8 +112,11 @@ export class ClaimsController {
     summary: 'Get all reimbursement claims for HR/Super Admin console',
   })
   @ApiQuery({ name: 'period', required: false, example: '2026-10' })
-  async getAdminClaims(@Query('period') period?: string) {
-    return this.claimsService.getAllClaimsForAdmin(period);
+  async getAdminClaims(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('period') period?: string,
+  ) {
+    return this.claimsService.getAllClaimsForAdmin(period, user.workspaceId);
   }
 
   @Get(':id')
@@ -112,7 +128,12 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.claimsService.getClaimById(id, user.id, user.role);
+    return this.claimsService.getClaimById(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+    );
   }
 
   @Patch(':id/decision')
@@ -127,7 +148,13 @@ export class ClaimsController {
     @Param('id') id: string,
     @Body() dto: ClaimDecisionDto,
   ) {
-    return this.claimsService.makeDecision(id, user.id, user.role, dto);
+    return this.claimsService.makeDecision(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      dto,
+      user.workspaceId,
+    );
   }
 
   @Patch(':id/cancel')
@@ -138,6 +165,11 @@ export class ClaimsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.claimsService.cancelClaim(id, user.id, user.role);
+    return this.claimsService.cancelClaim(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+    );
   }
 }

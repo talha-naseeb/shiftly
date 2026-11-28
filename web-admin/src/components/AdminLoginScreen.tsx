@@ -1,23 +1,15 @@
-import React, { useState } from 'react';
-import {
-  Eye,
-  EyeOff,
-  Languages,
-  LockKeyhole,
-  Mail,
-  Moon,
-  Radio,
-  ShieldCheck,
-  Sun,
-  FileCheck2,
-  AlertTriangle,
-} from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Eye, EyeOff, Languages, Moon, Sun } from 'lucide-react';
 import { ApiError, loginAdmin, UserSession } from '../api/client';
 import {
   AuthDiscoveryResult,
   discoverAdminAuth,
   registerAdminWorkspace,
 } from '../api/workspacesApi';
+import { ShiftlyLogo } from './ShiftlyLogo';
+import { Button } from './ui/Button';
+import { StateNotice } from './ui/StateNotice';
+import { inputClassName, labelClassName } from './ui/FormControls';
 
 interface AdminLoginScreenProps {
   onAuthenticated: (session: UserSession) => void;
@@ -46,6 +38,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
   const [lastName, setLastName] = useState('');
   const [workspaceName, setWorkspaceName] = useState('');
   const [discovery, setDiscovery] = useState<AuthDiscoveryResult | null>(null);
+  const passwordId = useId();
 
   const handleEmailBlur = async () => {
     if (mode !== 'login') return;
@@ -92,321 +85,248 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
     }
   };
 
-  return (
-    <main className="min-h-screen bg-slate-100 dark:bg-macq-surfaceDark flex flex-col justify-between p-4 sm:p-6 lg:p-10 transition-colors duration-200">
-      {/* Top Bar: Brand + Theme & Language Controls */}
-      <header className="w-full max-w-5xl mx-auto flex items-center justify-between py-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-macq-navy flex items-center justify-center shadow-md border border-white/10">
-            {/* Concept 02: Dual Shift Pulse */}
-            <svg viewBox="0 0 200 200" className="w-5 h-5" fill="none" aria-hidden="true">
-              <path
-                d="M 88 31 L 113 31 L 68 76 L 68 96 L 54 96 C 38 96, 32 86, 40 74 L 88 31 Z"
-                fill="#0F4C7A"
-              />
-              <path
-                d="M 112 169 L 87 169 L 132 124 L 132 104 L 146 104 C 162 104, 168 114, 160 126 L 112 169 Z"
-                fill="#0F4C7A"
-              />
-              <polygon points="173,14 148,14 64,100 89,100" fill="#FFFFFF" />
-              <polygon points="111,104 136,104 52,190 27,190" fill="#FFFFFF" />
-              <circle cx="140" cy="83" r="11" fill="#FE5800" />
-            </svg>
-          </div>
-          <span className="font-extrabold text-sm sm:text-base tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-            Shift<span className="text-macq-orange">ly</span>
-            <span className="text-[10px] px-1.5 py-0.5 rounded bg-macq-orange/15 text-macq-orange font-bold uppercase tracking-wider">
-              {isArabic ? 'الإدارة' : 'Admin'}
-            </span>
-          </span>
-        </div>
+  const ssoWorkspaces = discovery?.workspaces.map((w) => w.name).filter(Boolean).join(', ');
+  const ssoProvider = discovery?.workspaces[0]?.provider ?? 'SSO';
 
-        <div className="flex items-center gap-2">
-          {onToggleLanguage && (
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              aria-label={isArabic ? 'Switch to English' : 'التبديل إلى العربية'}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-macq-cardDark border border-slate-200 dark:border-macq-borderDark/60 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm transition-all"
-            >
-              <Languages size={14} className="text-macq-orange" />
-              <span>{isArabic ? 'English' : 'العربية'}</span>
-            </button>
-          )}
-          {onToggleTheme && (
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-              className="p-2 rounded-xl bg-white dark:bg-macq-cardDark border border-slate-200 dark:border-macq-borderDark/60 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm transition-all"
-            >
-              {isDark ? (
-                <Sun size={15} className="text-amber-400" />
-              ) : (
-                <Moon size={15} className="text-slate-600" />
-              )}
-            </button>
-          )}
-        </div>
+  return (
+    <main className="min-h-screen bg-surface-canvas flex flex-col justify-between px-4 py-6 sm:px-6 transition-colors duration-200">
+      {/* Quiet Top-End Controls */}
+      <header className="w-full max-w-5xl mx-auto flex items-center justify-end gap-1">
+        {onToggleLanguage && (
+          <button
+            type="button"
+            onClick={onToggleLanguage}
+            aria-label={isArabic ? 'Switch to English' : 'التبديل إلى العربية'}
+            className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+          >
+            <Languages size={14} aria-hidden="true" />
+            <span>{isArabic ? 'EN' : 'عربي'}</span>
+          </button>
+        )}
+        {onToggleTheme && (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+            className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+          >
+            {isDark ? (
+              <Sun size={15} aria-hidden="true" />
+            ) : (
+              <Moon size={15} aria-hidden="true" />
+            )}
+          </button>
+        )}
       </header>
 
-      {/* Main Responsive Card */}
-      <div className="my-auto py-6 w-full max-w-5xl mx-auto">
-        <section className="w-full rounded-3xl bg-white dark:bg-macq-cardDark shadow-2xl border border-slate-200/90 dark:border-macq-borderDark/60 overflow-hidden grid grid-cols-1 lg:grid-cols-11">
-          {/* Left / Top Brand & Security Posture Panel */}
-          <div className="lg:col-span-5 p-6 sm:p-8 lg:p-10 bg-gradient-to-br from-macq-dark via-macq-navy to-slate-900 text-white flex flex-col justify-between relative overflow-hidden">
-            <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-macq-orange font-bold text-[11px] uppercase tracking-wider mb-5">
-                <ShieldCheck size={14} />
-                <span>{isArabic ? 'وصول إداري مقيّد' : 'Restricted Access'}</span>
-              </div>
+      {/* Centered Minimalist Auth Card */}
+      <div className="my-auto py-8 w-full max-w-[400px] mx-auto">
+        <div className="flex flex-col items-center text-center mb-7">
+          <ShiftlyLogo size="lg" surface="auto" showWordmark={false} />
+          <h1 className="mt-4 text-xl font-semibold tracking-tight text-ink-primary">
+            {mode === 'register'
+              ? isArabic
+                ? 'إنشاء مساحة عمل Shiftly'
+                : 'Create your Shiftly workspace'
+              : isArabic
+                ? 'تسجيل الدخول إلى Shiftly'
+                : 'Sign in to Shiftly'}
+          </h1>
+          <p className="mt-1 text-xs text-ink-muted">
+            {mode === 'register'
+              ? isArabic
+                ? 'ابدأ بإعداد حساب المالك ومساحة عمل شركتك.'
+                : 'Set up an owner account for your HR & attendance team.'
+              : isArabic
+                ? 'أدخل بريد العمل للمتابعة إلى لوحة التحكم.'
+                : 'Enter your work credentials to access the admin console.'}
+          </p>
+        </div>
 
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">
-                {isArabic ? 'بوابة إدارة Shiftly المركزية' : 'Shiftly Admin Console'}
-              </h1>
-              <p className="mt-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {isArabic
-                  ? 'مخصصة لمسؤولي الموارد البشرية ومديري النظام لإدارة الموظفين والحضور والرواتب وسجلات التدقيق.'
-                  : 'Only assigned HR and Super Admin accounts can sign in to manage workforce lifecycle, attendance telemetry, payroll, and audit logs.'}
-              </p>
-            </div>
+        <section className="rounded-2xl bg-surface-card border border-line shadow-card p-6 sm:p-7">
+          <form className="space-y-4" onSubmit={handleSubmit}>
+            {sessionExpiredNotice && (
+              <StateNotice
+                tone="warning"
+                role="alert"
+                title={isArabic ? 'انتهت صلاحية الجلسة' : 'Session Expired'}
+              >
+                {sessionExpiredNotice}
+              </StateNotice>
+            )}
 
-            <div className="mt-8 space-y-3 hidden sm:block">
-              <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-                <Radio size={16} className="text-emerald-400 mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-xs font-bold text-white">
-                    {isArabic ? 'رادار الحضور والنطاق الجغرافي' : '6-Layer Attendance & Geofence'}
-                  </p>
-                  <p className="text-[11px] text-slate-300">
-                    {isArabic
-                      ? 'تحقق لحظي من مواقع الفروع والعمل عن بُعد'
-                      : 'Real-time branch radius & remote work verification'}
-                  </p>
-                </div>
-              </div>
+            {error && <StateNotice tone="error">{error}</StateNotice>}
 
-              <div className="flex items-start gap-3 p-3 rounded-2xl bg-white/5 border border-white/10">
-                <FileCheck2 size={16} className="text-macq-orange mt-0.5 flex-shrink-0" />
-                <div>
-                  <p className="text-xs font-bold text-white">
-                    {isArabic ? 'التأمينات الاجتماعية ونظام مدد' : 'Saudi GOSI & Mudad WPS Ready'}
-                  </p>
-                  <p className="text-[11px] text-slate-300">
-                    {isArabic
-                      ? 'سجل تغييرات وظيفية وتدقيق أمني شامل'
-                      : 'Full employment ledger & paginated security audit trail'}
-                  </p>
-                </div>
+            {mode === 'register' && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block">
+                  <span className={labelClassName}>
+                    {isArabic ? 'الاسم الأول' : 'First name'}
+                  </span>
+                  <input
+                    required
+                    type="text"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    className={inputClassName}
+                  />
+                </label>
+                <label className="block">
+                  <span className={labelClassName}>
+                    {isArabic ? 'اسم العائلة' : 'Last name'}
+                  </span>
+                  <input
+                    required
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    className={inputClassName}
+                  />
+                </label>
+                <label className="block sm:col-span-2">
+                  <span className={labelClassName}>
+                    {isArabic ? 'اسم الشركة / مساحة العمل' : 'Company / Workspace'}
+                  </span>
+                  <input
+                    required
+                    minLength={2}
+                    type="text"
+                    value={workspaceName}
+                    onChange={(e) => setWorkspaceName(e.target.value)}
+                    placeholder="Acme Operations"
+                    className={inputClassName}
+                  />
+                </label>
               </div>
-            </div>
-          </div>
+            )}
 
-          {/* Right / Bottom Sign-In Form */}
-          <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 flex flex-col justify-center">
-            <div className="mb-6 flex items-start justify-between gap-3">
-              <div>
-                <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                  {mode === 'register'
-                    ? isArabic
-                      ? 'إنشاء مساحة عمل للأعمال'
-                      : 'Register Business Workspace'
-                    : isArabic
-                      ? 'تسجيل دخول المسؤولين'
-                      : 'Administrator Sign In'}
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {mode === 'register'
-                    ? isArabic
-                      ? 'أنشئ حساب المالك ومساحة عمل مستقلة لشركتك.'
-                      : 'Create an Owner account and isolated multi-tenant workspace.'
-                    : isArabic
-                      ? 'أدخل بريد العمل وكلمة المرور للوصول إلى لوحة التحكم.'
-                      : 'Enter your corporate credentials to establish an audited session.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setError(null);
-                  setDiscovery(null);
-                  setMode((m) => (m === 'login' ? 'register' : 'login'));
+            <label className="block">
+              <span className={labelClassName}>
+                {isArabic ? 'البريد الإلكتروني' : 'Work email'}
+              </span>
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (discovery) setDiscovery(null);
                 }}
-                className="text-[11px] font-bold text-macq-orange hover:underline whitespace-nowrap"
+                onBlur={() => void handleEmailBlur()}
+                placeholder="name@company.com"
+                className={inputClassName}
+                autoComplete="email"
+              />
+            </label>
+
+            {discovery && !discovery.passwordAllowed && mode === 'login' && (
+              <StateNotice
+                tone="warning"
+                title={isArabic ? 'تسجيل الدخول الموحد (SSO) إلزامي' : 'Enterprise SSO Enforced'}
               >
-                {mode === 'login'
-                  ? isArabic
-                    ? 'إنشاء مساحة عمل؟'
-                    : 'New workspace?'
-                  : isArabic
-                    ? 'تسجيل الدخول'
-                    : 'Back to Sign In'}
-              </button>
+                {isArabic
+                  ? `تم تفعيل الدخول الموحد الإلزامي (${ssoProvider})${ssoWorkspaces ? ` لمساحة العمل (${ssoWorkspaces})` : ''}. يرجى المتابعة عبر مزود الهوية المؤسسي.`
+                  : `${ssoProvider} SSO is enforced${ssoWorkspaces ? ` for ${ssoWorkspaces}` : ''}; password sign-in is disabled by workspace policy.`}
+              </StateNotice>
+            )}
+
+            <div className="block">
+              <label htmlFor={passwordId} className={labelClassName}>
+                {isArabic ? 'كلمة المرور' : 'Password'}
+              </label>
+              <div className="relative">
+                <input
+                  id={passwordId}
+                  required
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="••••••••••••"
+                  className={`${inputClassName} pe-10`}
+                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={
+                    showPassword
+                      ? isArabic
+                        ? 'إخفاء كلمة المرور'
+                        : 'Hide password'
+                      : isArabic
+                        ? 'إظهار كلمة المرور'
+                        : 'Show password'
+                  }
+                  className="absolute inset-y-0 end-0 px-3 inline-flex items-center text-ink-muted hover:text-ink-primary transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400 rounded-e-lg"
+                >
+                  {showPassword ? (
+                    <EyeOff size={15} aria-hidden="true" />
+                  ) : (
+                    <Eye size={15} aria-hidden="true" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            <form className="space-y-4 sm:space-y-5" onSubmit={handleSubmit}>
-              {sessionExpiredNotice && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-amber-300 dark:border-amber-600/50 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5"
-                >
-                  <AlertTriangle size={16} className="text-amber-600 dark:text-amber-400 mt-0.5 flex-shrink-0" />
-                  <div>
-                    <span className="font-bold block">
-                      {isArabic ? 'انتهت صلاحية الجلسة' : 'Session Expired'}
-                    </span>
-                    <span>{sessionExpiredNotice}</span>
-                  </div>
-                </div>
-              )}
-
-              {error && (
-                <p
-                  role="alert"
-                  className="rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-700 dark:text-rose-300"
-                >
-                  {error}
-                </p>
-              )}
-
-              {mode === 'register' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                      {isArabic ? 'الاسم الأول' : 'First name'}
-                    </span>
-                    <input
-                      required
-                      type="text"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-macq-surfaceDark dark:text-white"
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                      {isArabic ? 'اسم العائلة' : 'Last name'}
-                    </span>
-                    <input
-                      required
-                      type="text"
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-macq-surfaceDark dark:text-white"
-                    />
-                  </label>
-                  <label className="block sm:col-span-2">
-                    <span className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                      {isArabic ? 'اسم الشركة / مساحة العمل' : 'Company / Workspace name'}
-                    </span>
-                    <input
-                      required
-                      minLength={2}
-                      type="text"
-                      value={workspaceName}
-                      onChange={(e) => setWorkspaceName(e.target.value)}
-                      placeholder="Acme Logistics KSA"
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 dark:border-slate-700 dark:bg-macq-surfaceDark dark:text-white"
-                    />
-                  </label>
-                </div>
-              )}
-
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                  {isArabic ? 'البريد الإلكتروني للمسؤول' : 'Administrator email'}
-                </span>
-                <span className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 focus-within:border-macq-orange focus-within:ring-2 focus-within:ring-macq-orange/30 dark:border-slate-700 dark:bg-macq-surfaceDark transition-all">
-                  <Mail size={16} className="text-slate-400 flex-shrink-0" />
-                  <input
-                    required
-                    type="email"
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value);
-                      if (discovery) setDiscovery(null);
-                    }}
-                    onBlur={() => void handleEmailBlur()}
-                    placeholder="admin@email.com"
-                    className="w-full bg-transparent py-3 text-sm text-slate-900 placeholder-slate-400 outline-none dark:text-white"
-                    autoComplete="email"
-                  />
-                </span>
-              </label>
-
-              {discovery && !discovery.passwordAllowed && mode === 'login' && (
-                <p className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/30 px-3.5 py-2 text-xs font-semibold text-amber-800 dark:text-amber-200">
-                  {isArabic
-                    ? `تم تفعيل الدخول الموحد الإلزامي (${discovery.workspaces[0]?.provider ?? 'SSO'}) لهذا البريد.`
-                    : `${discovery.workspaces[0]?.provider ?? 'SSO'} SSO is enforced for this workspace; password sign-in is disabled.`}
-                </p>
-              )}
-
-              <label className="block">
-                <span className="mb-1.5 block text-xs font-bold text-slate-700 dark:text-slate-200">
-                  {isArabic ? 'كلمة المرور' : 'Password'}
-                </span>
-                <span className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 focus-within:border-macq-orange focus-within:ring-2 focus-within:ring-macq-orange/30 dark:border-slate-700 dark:bg-macq-surfaceDark transition-all">
-                  <LockKeyhole size={16} className="text-slate-400 flex-shrink-0" />
-                  <input
-                    required
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(event) => setPassword(event.target.value)}
-                    placeholder="••••••••••••"
-                    className="w-full bg-transparent py-3 text-sm text-slate-900 placeholder-slate-400 outline-none dark:text-white"
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={
-                      showPassword
-                        ? isArabic
-                          ? 'إخفاء كلمة المرور'
-                          : 'Hide password'
-                        : isArabic
-                          ? 'إظهار كلمة المرور'
-                          : 'Show password'
-                    }
-                    className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition-colors"
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </span>
-              </label>
-
-              <button
-                disabled={submitting}
-                className="w-full rounded-xl bg-macq-orange px-4 py-3 text-sm font-extrabold text-white shadow-lg shadow-macq-orange/25 transition-all hover:bg-macq-orange/90 disabled:cursor-not-allowed disabled:opacity-60"
-                type="submit"
-              >
-                {submitting
-                  ? isArabic
-                    ? mode === 'register'
-                      ? 'جاري إنشاء مساحة العمل…'
-                      : 'جاري تسجيل الدخول…'
-                    : mode === 'register'
-                      ? 'Creating workspace…'
-                      : 'Signing in…'
-                  : isArabic
-                    ? mode === 'register'
-                      ? 'إنشاء مساحة العمل والدخول'
-                      : 'تسجيل الدخول بأمان'
-                    : mode === 'register'
-                      ? 'Create Business Workspace'
-                      : 'Sign in securely'}
-              </button>
-            </form>
-          </div>
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={submitting}
+              className="w-full mt-1"
+            >
+              {submitting
+                ? isArabic
+                  ? mode === 'register'
+                    ? 'جاري الإنشاء…'
+                    : 'جاري الدخول…'
+                  : mode === 'register'
+                    ? 'Creating workspace…'
+                    : 'Signing in…'
+                : isArabic
+                  ? mode === 'register'
+                    ? 'إنشاء مساحة العمل'
+                    : 'تسجيل الدخول'
+                  : mode === 'register'
+                    ? 'Create workspace'
+                    : 'Sign in'}
+            </Button>
+          </form>
         </section>
+
+        <p className="mt-5 text-center text-xs text-ink-muted">
+          {mode === 'login'
+            ? isArabic
+              ? 'تحتاج مساحة عمل جديدة؟ '
+              : 'Need a new workspace? '
+            : isArabic
+              ? 'لديك حساب بالفعل؟ '
+              : 'Already have an account? '}
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setDiscovery(null);
+              setMode((m) => (m === 'login' ? 'register' : 'login'));
+            }}
+            className="font-medium text-brand-600 dark:text-brand-400 hover:underline cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+          >
+            {mode === 'login'
+              ? isArabic
+                ? 'إنشاء مساحة عمل'
+                : 'Create one'
+              : isArabic
+                ? 'تسجيل الدخول'
+                : 'Sign in'}
+          </button>
+        </p>
       </div>
 
-      {/* Footer */}
-      <footer className="w-full max-w-5xl mx-auto text-center py-2 text-[11px] text-slate-400 dark:text-slate-500">
+      {/* Quiet Footer */}
+      <footer className="w-full max-w-5xl mx-auto text-center text-[11px] text-ink-muted">
         {isArabic
-          ? 'Shiftly Enterprise HRMS • جميع الجلسات محمية ومُسجلة في سجل التدقيق الأمني'
-          : 'Shiftly Enterprise HRMS • All administrative sessions are token-bound and audited'}
+          ? 'Shiftly · جميع جلسات الإدارة محمية ومُسجلة'
+          : 'Shiftly · Audited HR & Attendance Console'}
       </footer>
     </main>
   );

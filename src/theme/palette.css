@@ -1,39 +1,62 @@
 /**
- * MacqHR (Macquires) — Official Centralized Theme Palette CSS
- * Single source of truth for Web / CSS consumers alongside src/theme/colors.ts
+ * Shiftly — Official Centralized Theme Palette CSS
+ * Mirrors web-admin/src/index.css and src/theme/colors.ts
  */
 :root {
-  /* Official Macquires Brand Swatches */
-  --macq-oxford-blue: #001629;   /* RGB(0, 22, 41) */
-  --macq-prussian-blue: #002C52; /* RGB(0, 44, 82) */
-  --macq-indigo-dye: #293F66;    /* RGB(41, 63, 102) */
-  --macq-bdazzled-blue: #3F5678; /* RGB(63, 86, 120) */
-  --macq-davys-grey: #555555;    /* RGB(85, 85, 85) */
-  --macq-spanish-grey: #999999;  /* RGB(153, 153, 153) */
-  --macq-orange-pantone: #FE5800;/* RGB(254, 88, 0) */
+  /* Shiftly Brand Swatches */
+  --brand-50: #F0FDFA;
+  --brand-100: #CCFBF1;
+  --brand-400: #2DD4BF;
+  --brand-500: #0D9488;
+  --brand-600: #0F766E;
+  --brand-700: #115E59;
+  --brand-800: #134E4A;
+  --brand-navy: #0B1F24;
+  --brand-navy-dark: #071418;
+  --brand-teal: #10D98E;
+  --brand-coral: #E11D48;
 
-  /* Semantic Light Theme Tokens */
-  --color-primary: var(--macq-prussian-blue);
-  --color-secondary: var(--macq-indigo-dye);
-  --color-tertiary: var(--macq-bdazzled-blue);
-  --color-accent: var(--macq-orange-pantone);
-  --color-text-primary: var(--macq-oxford-blue);
-  --color-text-secondary: var(--macq-davys-grey);
-  --color-text-muted: var(--macq-spanish-grey);
-  --color-bg: #F4F6F9;
-  --color-surface: #FFFFFF;
-  --color-border: #DCE3EC;
+  /* Semantic Light Theme Tokens (identical to web-admin) */
+  --surface-canvas: 248 250 252;
+  --surface-card: 255 255 255;
+  --surface-subtle: 241 245 249;
+  --border-default: 226 232 240;
+  --ink-primary: 15 23 42;
+  --ink-secondary: 71 85 105;
+  --ink-muted: 100 116 139;
+  --focus-ring: #0F766E;
+
+  --color-primary: var(--brand-600);
+  --color-secondary: var(--brand-navy);
+  --color-tertiary: var(--brand-700);
+  --color-accent: var(--brand-500);
+  --color-text-primary: rgb(var(--ink-primary));
+  --color-text-secondary: rgb(var(--ink-secondary));
+  --color-text-muted: rgb(var(--ink-muted));
+  --color-bg: rgb(var(--surface-canvas));
+  --color-surface: rgb(var(--surface-card));
+  --color-border: rgb(var(--border-default));
 }
 
-[data-theme='dark'] {
-  --color-primary: var(--macq-orange-pantone);
-  --color-secondary: var(--macq-bdazzled-blue);
-  --color-tertiary: var(--macq-indigo-dye);
-  --color-accent: var(--macq-orange-pantone);
-  --color-text-primary: #FFFFFF;
-  --color-text-secondary: #D6E0EB;
-  --color-text-muted: var(--macq-spanish-grey);
-  --color-bg: var(--macq-oxford-blue);
-  --color-surface: var(--macq-prussian-blue);
-  --color-border: var(--macq-bdazzled-blue);
+[data-theme='dark'],
+.dark {
+  --surface-canvas: 9 13 16;
+  --surface-card: 17 22 27;
+  --surface-subtle: 24 32 38;
+  --border-default: 31 41 51;
+  --ink-primary: 248 250 252;
+  --ink-secondary: 203 213 225;
+  --ink-muted: 148 163 184;
+  --focus-ring: #2DD4BF;
+
+  --color-primary: var(--brand-500);
+  --color-secondary: var(--brand-teal);
+  --color-tertiary: var(--brand-400);
+  --color-accent: var(--brand-400);
+  --color-text-primary: rgb(var(--ink-primary));
+  --color-text-secondary: rgb(var(--ink-secondary));
+  --color-text-muted: rgb(var(--ink-muted));
+  --color-bg: rgb(var(--surface-canvas));
+  --color-surface: rgb(var(--surface-card));
+  --color-border: rgb(var(--border-default));
 }

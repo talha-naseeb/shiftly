@@ -3,6 +3,7 @@ import {
   NotFoundException,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Logger,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -44,6 +45,30 @@ export class PayrollService {
       );
     }
     return target;
+  }
+
+  /**
+   * Tenant isolation (F-01): payroll operations are workspace-scoped and
+   * fail closed when the caller has no workspace context.
+   */
+  private requireWorkspaceId(workspaceId?: string | null): string {
+    if (!workspaceId) {
+      throw new ForbiddenException(
+        'A workspace context is required for payroll operations.',
+      );
+    }
+    return workspaceId;
+  }
+
+  /** Fetches a run by id and hides it (404) when it belongs to another workspace. */
+  private async getRunInWorkspace(runId: string, workspaceId: string) {
+    const run = await this.prisma.payrollRun.findUnique({
+      where: { id: runId },
+    });
+    if (!run || run.workspaceId !== workspaceId) {
+      throw new NotFoundException('Payroll run not found.');
+    }
+    return run;
   }
 
   private getPeriodBounds(period: string): {
@@ -205,11 +230,13 @@ export class PayrollService {
     periodInput?: string,
     actorUserId?: string,
     notes?: string,
+    workspaceId?: string | null,
   ) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const period = this.normalizePeriod(periodInput);
 
     const existing = await this.prisma.payrollRun.findUnique({
-      where: { period },
+      where: { workspaceId_period: { workspaceId: workspace, period } },
     });
 
     if (existing && existing.status === 'LOCKED') {
@@ -218,29 +245,43 @@ export class PayrollService {
       );
     }
 
+    // User has no workspaceId column: scope via ACTIVE memberships.
     const employees = await this.prisma.user.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } },
+      },
       include: { branch: true },
       orderBy: { employeeId: 'asc' },
     });
 
+    // CompanyHoliday gains a nullable workspaceId: workspace holidays plus
+    // platform-global (null) holidays apply.
     const holidays = await this.prisma.companyHoliday.findMany({
-      where: { isOffDay: true },
+      where: {
+        isOffDay: true,
+        OR: [{ workspaceId: workspace }, { workspaceId: null }],
+      },
     });
     const holidayIsos = holidays.map((h) => h.dateIso);
 
+    // PayrollAdjustment has no workspaceId column: scope via user memberships.
     const adjustments = await this.prisma.payrollAdjustment.findMany({
-      where: { period },
+      where: {
+        period,
+        user: { memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } } },
+      },
     });
 
     const approvedClaims =
       (await this.prisma.reimbursementClaim?.findMany({
-        where: { period, status: 'APPROVED' },
+        where: { period, status: 'APPROVED', workspaceId: workspace },
       })) ?? [];
 
     const { startDate, endDate, startIso, endIso } = this.getPeriodBounds(period);
     const allUnpaidRequests = await this.prisma.leaveRequest.findMany({
       where: {
+        workspaceId: workspace,
         type: { in: ['UNPAID', 'UNPAID_LEAVE'] },
         status: 'APPROVED',
         startDate: { lte: endDate },
@@ -416,8 +457,9 @@ export class PayrollService {
 
     const run = await this.prisma.$transaction(async (tx) => {
       const upsertedRun = await tx.payrollRun.upsert({
-        where: { period },
+        where: { workspaceId_period: { workspaceId: workspace, period } },
         create: {
+          workspaceId: workspace,
           period,
           status: 'PREPARED',
           totalEmployees: employees.length,
@@ -437,6 +479,7 @@ export class PayrollService {
           preparedAt: new Date(),
         },
         update: {
+          workspaceId: workspace,
           status: 'PREPARED',
           totalEmployees: employees.length,
           totalBasicHalalas,
@@ -470,12 +513,17 @@ export class PayrollService {
       }
 
       await tx.payrollAdjustment.updateMany({
-        where: { period },
+        where: {
+          period,
+          user: {
+            memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } },
+          },
+        },
         data: { runId: upsertedRun.id },
       });
 
       await tx.reimbursementClaim?.updateMany({
-        where: { period, status: 'APPROVED' },
+        where: { period, status: 'APPROVED', workspaceId: workspace },
         data: { payrollRunId: upsertedRun.id },
       });
 
@@ -512,14 +560,16 @@ export class PayrollService {
       reason: string;
     },
     actorUserId?: string,
+    workspaceId?: string | null,
   ) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const period = this.normalizePeriod(input.period);
     if (!input.reason || input.reason.trim().length < 3) {
       throw new BadRequestException('A valid adjustment reason is required.');
     }
 
     const existingRun = await this.prisma.payrollRun.findUnique({
-      where: { period },
+      where: { workspaceId_period: { workspaceId: workspace, period } },
     });
     if (existingRun && existingRun.status === 'LOCKED') {
       throw new ConflictException(
@@ -527,8 +577,11 @@ export class PayrollService {
       );
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { id: input.userId },
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: input.userId,
+        memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } },
+      },
     });
     if (!user) {
       throw new NotFoundException('Employee not found.');
@@ -561,7 +614,7 @@ export class PayrollService {
     });
 
     if (existingRun) {
-      await this.preparePayrollRun(period, actorUserId, existingRun.notes ?? undefined);
+      await this.preparePayrollRun(period, actorUserId, existingRun.notes ?? undefined, workspace);
     }
 
     return {
@@ -573,13 +626,9 @@ export class PayrollService {
   /**
    * M8.5: Transitions a payroll run from PREPARED -> REVIEWED.
    */
-  async reviewPayrollRun(runId: string, actorUserId?: string) {
-    const run = await this.prisma.payrollRun.findUnique({
-      where: { id: runId },
-    });
-    if (!run) {
-      throw new NotFoundException('Payroll run not found.');
-    }
+  async reviewPayrollRun(runId: string, actorUserId?: string, workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
+    const run = await this.getRunInWorkspace(runId, workspace);
     if (run.status === 'LOCKED') {
       throw new ConflictException('Payroll run is already LOCKED and immutable.');
     }
@@ -607,13 +656,9 @@ export class PayrollService {
   /**
    * M8.5: Transitions a payroll run from REVIEWED -> LOCKED (immutable).
    */
-  async lockPayrollRun(runId: string, actorUserId?: string) {
-    const run = await this.prisma.payrollRun.findUnique({
-      where: { id: runId },
-    });
-    if (!run) {
-      throw new NotFoundException('Payroll run not found.');
-    }
+  async lockPayrollRun(runId: string, actorUserId?: string, workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
+    const run = await this.getRunInWorkspace(runId, workspace);
     if (run.status === 'LOCKED') {
       throw new ConflictException('Payroll run is already LOCKED.');
     }
@@ -647,20 +692,23 @@ export class PayrollService {
     return this.formatPayrollRunResponse(updated);
   }
 
-  async listPayrollRuns() {
+  async listPayrollRuns(workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const runs = await this.prisma.payrollRun.findMany({
+      where: { workspaceId: workspace },
       orderBy: { period: 'desc' },
       include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
     });
     return runs.map((r) => this.formatPayrollRunResponse(r));
   }
 
-  async getPayrollRunById(runId: string) {
+  async getPayrollRunById(runId: string, workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const run = await this.prisma.payrollRun.findUnique({
       where: { id: runId },
       include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
     });
-    if (!run) {
+    if (!run || run.workspaceId !== workspace) {
       throw new NotFoundException('Payroll run not found.');
     }
     return this.formatPayrollRunResponse(run);
@@ -881,11 +929,12 @@ export class PayrollService {
     return slips.map((s) => this.formatPayslipModel(s, s.run.status));
   }
 
-  async getCompanyPayrollSummary(periodInput?: string) {
+  async getCompanyPayrollSummary(periodInput?: string, workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     if (periodInput) {
       const period = this.normalizePeriod(periodInput);
       const existingRun = await this.prisma.payrollRun.findUnique({
-        where: { period },
+        where: { workspaceId_period: { workspaceId: workspace, period } },
         include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
       });
       if (existingRun) {
@@ -894,7 +943,10 @@ export class PayrollService {
     }
 
     const employees = await this.prisma.user.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } },
+      },
     });
 
     let totalBasicHalalas = 0;
@@ -951,18 +1003,20 @@ export class PayrollService {
   async generateMudadWpsFile(
     periodMonthYear?: string,
     actorUserId?: string,
+    workspaceId?: string | null,
   ): Promise<string> {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const period = this.normalizePeriod(periodMonthYear);
 
     let run = await this.prisma.payrollRun.findUnique({
-      where: { period },
+      where: { workspaceId_period: { workspaceId: workspace, period } },
       include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
     });
 
     if (!run) {
-      await this.preparePayrollRun(period, actorUserId);
+      await this.preparePayrollRun(period, actorUserId, undefined, workspace);
       run = await this.prisma.payrollRun.findUniqueOrThrow({
-        where: { period },
+        where: { workspaceId_period: { workspaceId: workspace, period } },
         include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
       });
     }
@@ -1089,9 +1143,14 @@ export class PayrollService {
     country: StatutoryCountry = 'SA',
     terminationType: TerminationType = 'TERMINATION',
     yearsOverride?: number,
+    workspaceId?: string | null,
   ) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
+    const workspace = this.requireWorkspaceId(workspaceId);
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        memberships: { some: { workspaceId: workspace, status: 'ACTIVE' } },
+      },
       select: {
         id: true,
         fullName: true,
@@ -1123,7 +1182,8 @@ export class PayrollService {
     };
   }
 
-  async auditRunAnomalies(runId: string) {
+  async auditRunAnomalies(runId: string, workspaceId?: string | null) {
+    const workspace = this.requireWorkspaceId(workspaceId);
     const run = await this.prisma.payrollRun.findUnique({
       where: { id: runId },
       include: {
@@ -1132,7 +1192,9 @@ export class PayrollService {
         },
       },
     });
-    if (!run) throw new NotFoundException('Payroll run not found.');
+    if (!run || run.workspaceId !== workspace) {
+      throw new NotFoundException('Payroll run not found.');
+    }
 
     const { startDate, endDate, startIso, endIso } = this.getPeriodBounds(run.period);
     const userIds = run.payslips.map((p) => p.userId);

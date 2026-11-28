@@ -1,0 +1,15 @@
+Phase A tenant isolation - ONE commit, ONE push, to the development branch (NOT main).
+Copy each line, paste in Terminal, Enter, wait, then next line.
+This replaces the 6 grouped commits in COMMITS-TO-RUN.txt.
+Scope: only the Phase A fix files listed below. seed.ts, mobile src/, web-admin/ and the helper .txt files are NOT included.
+
+cd /Users/talhajutt/Desktop/Mac-HR
+git branch --show-current
+
+git add backend/prisma/schema.prisma backend/prisma/migrations/20261128140000_phase_a_tenant_isolation/migration.sql backend/test/utils/fixtures.ts backend/src/common/decorators/current-user.decorator.ts backend/src/common/guards/roles.guard.ts backend/src/modules/auth/jwt.strategy.ts backend/src/modules/attendance/attendance.controller.ts backend/src/modules/attendance/attendance.service.ts backend/src/modules/audit-logs/audit-logs.controller.ts backend/src/modules/audit-logs/audit-logs.service.ts backend/src/modules/branches/branches.controller.ts backend/src/modules/branches/branches.service.ts backend/src/modules/claims/claims.controller.ts backend/src/modules/claims/claims.service.ts backend/src/modules/copilot/copilot.controller.ts backend/src/modules/copilot/copilot.service.ts backend/src/modules/directory/directory.controller.ts backend/src/modules/directory/directory.service.ts backend/src/modules/documents/documents.controller.ts backend/src/modules/documents/documents.service.ts backend/src/modules/employees/employees.controller.ts backend/src/modules/employees/employees.service.ts backend/src/modules/employees/employment-changes.service.ts backend/src/modules/employees/organization-guard.service.ts backend/src/modules/integrations/integrations.controller.ts backend/src/modules/integrations/integrations.service.ts backend/src/modules/leaves/leaves.controller.ts backend/src/modules/leaves/leaves.service.ts backend/src/modules/notifications/notifications.controller.ts backend/src/modules/notifications/notifications.service.ts backend/src/modules/payroll/payroll.controller.ts backend/src/modules/payroll/payroll.service.ts docs/prd/PRD-next-phases.md
+
+git status --short
+
+git commit -m "fix(tenancy): Phase A tenant isolation - workspace membership auth, per-workspace payroll/branch uniques, workspace-scoped modules, workspace + user-data indexes"
+
+git push origin development

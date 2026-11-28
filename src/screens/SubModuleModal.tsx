@@ -917,7 +917,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                             backgroundColor: preset.backgroundColor,
                             borderWidth: isSelected ? 2.5 : 1,
                             borderColor: isSelected
-                              ? MACQUIRES_PALETTE.orangePantone
+                              ? colors.accent
                               : colors.border,
                             alignItems: 'center',
                             justifyContent: 'center',

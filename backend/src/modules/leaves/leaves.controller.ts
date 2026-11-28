@@ -28,7 +28,7 @@ export class LeavesController {
   @Get('balances')
   @ApiOperation({ summary: 'Get current annual/sick/hajj leave balances' })
   async getBalances(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.getBalances(user.id);
+    return this.leavesService.getBalances(user.id, undefined, user.workspaceId);
   }
 
   @Get('ledger')
@@ -38,7 +38,11 @@ export class LeavesController {
     @CurrentUser() user: AuthenticatedUser,
     @Query('userId') targetUserId?: string,
   ) {
-    return this.leavesService.getLedger(user.id, targetUserId, user.role);
+    return this.leavesService.getLedger(
+      user.id,
+      targetUserId,
+      user.workspaceRole ?? user.role,
+    );
   }
 
   @Post('request')
@@ -48,7 +52,7 @@ export class LeavesController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: SubmitLeaveRequestDto,
   ) {
-    return this.leavesService.submitRequest(user.id, dto);
+    return this.leavesService.submitRequest(user.id, dto, user.workspaceId);
   }
 
   @Get('my-requests')
@@ -62,15 +66,19 @@ export class LeavesController {
   @Roles(UserRole.MANAGER, UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'View pending leave requests awaiting approval (Manager/HR/Admin)' })
   async getPendingRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.getPendingForManager(user.id, user.role);
+    return this.leavesService.getPendingForManager(
+      user.id,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+    );
   }
 
   @Get('admin')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'View all leave requests for the administration console only' })
-  async getAdminRequests() {
-    return this.leavesService.getAllForAdmin();
+  async getAdminRequests(@CurrentUser() user: AuthenticatedUser) {
+    return this.leavesService.getAllForAdmin(user.workspaceId);
   }
 
   @Patch(':id/decision')
@@ -82,7 +90,13 @@ export class LeavesController {
     @Param('id') id: string,
     @Body() dto: LeaveDecisionDto,
   ) {
-    return this.leavesService.makeDecision(id, user.id, user.role, dto);
+    return this.leavesService.makeDecision(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      dto,
+      user.workspaceId,
+    );
   }
 
   @Patch(':id/cancel')
@@ -92,7 +106,13 @@ export class LeavesController {
     @Param('id') id: string,
     @Body() dto: CancelLeaveRequestDto,
   ) {
-    return this.leavesService.cancelRequest(id, user.id, user.role, dto);
+    return this.leavesService.cancelRequest(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      dto,
+      user.workspaceId,
+    );
   }
 
   @Patch(':id/dates')
@@ -102,6 +122,12 @@ export class LeavesController {
     @Param('id') id: string,
     @Body() dto: { startDate: string; endDate: string },
   ) {
-    return this.leavesService.rescheduleRequest(id, user.id, user.role, dto);
+    return this.leavesService.rescheduleRequest(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      dto,
+      user.workspaceId,
+    );
   }
 }

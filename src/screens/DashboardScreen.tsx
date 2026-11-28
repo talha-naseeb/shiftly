@@ -600,12 +600,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                             styles.whosOffMiniIconBadge,
                             isRTL ? styles.badgeStart : styles.badgeEnd,
                             {
-                              backgroundColor: colors.isDark
-                                ? MACQUIRES_PALETTE.oxfordBlue
-                                : MACQUIRES_PALETTE.white,
-                              borderColor: colors.isDark
-                                ? MACQUIRES_PALETTE.bdazzledBlue
-                                : colors.border,
+                              backgroundColor: colors.surface,
+                              borderColor: colors.border,
                             },
                           ]}
                         >
@@ -763,12 +759,8 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                             styles.whosOffMiniIconBadge,
                             isRTL ? styles.badgeStart : styles.badgeEnd,
                             {
-                              backgroundColor: colors.isDark
-                                ? MACQUIRES_PALETTE.oxfordBlue
-                                : MACQUIRES_PALETTE.white,
-                              borderColor: colors.isDark
-                                ? MACQUIRES_PALETTE.bdazzledBlue
-                                : colors.border,
+                              backgroundColor: colors.surface,
+                              borderColor: colors.border,
                             },
                           ]}
                         >

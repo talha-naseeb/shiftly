@@ -23,30 +23,82 @@ export class IntegrationsService {
     private readonly audit?: AuditService,
   ) {}
 
-  async ensureProviderConfig(provider: IntegrationProvider) {
+  /**
+   * Tenant isolation (RC-4): IntegrationConfig gains a nullable workspaceId
+   * with @@unique([workspaceId, provider]). Reads resolve the caller's
+   * workspace config first and fall back to the global (workspaceId: null)
+   * config. Callers without a workspace context (public status, outbox
+   * dispatch) keep using the global config.
+   */
+  private async findConfig(
+    provider: IntegrationProvider,
+    workspaceId?: string | null,
+  ) {
+    if (workspaceId) {
+      const tenantConfig = await this.prisma.integrationConfig.findFirst({
+        where: { provider, workspaceId },
+      });
+      if (tenantConfig) return tenantConfig;
+    }
+    return this.prisma.integrationConfig.findFirst({
+      where: { provider, workspaceId: null },
+    });
+  }
+
+  async ensureProviderConfig(
+    provider: IntegrationProvider,
+    workspaceId?: string | null,
+  ) {
     if (!DEFAULT_PROVIDERS.includes(provider)) {
       throw new BadRequestException(
         `Unsupported integration provider "${provider}". Expected one of: ${DEFAULT_PROVIDERS.join(', ')}`,
       );
     }
-    return this.prisma.integrationConfig.upsert({
-      where: { provider },
-      create: {
+    const existing = await this.findConfig(provider, workspaceId);
+    if (existing) return existing;
+    return this.prisma.integrationConfig.create({
+      data: {
         provider,
+        workspaceId: workspaceId ?? null,
         enabled: provider !== 'ENTRA_SSO', // TEAMS & OUTLOOK enabled by default; ENTRA_SSO opt-in
         simulateFailure: false,
       },
-      update: {},
     });
   }
 
-  async getAllConfigs() {
-    for (const p of DEFAULT_PROVIDERS) {
-      await this.ensureProviderConfig(p);
+  /**
+   * Resolves the config row a write should mutate: the workspace's own row
+   * when a workspace context exists (creating it, seeded from the global
+   * fallback, on first write), otherwise the global row.
+   */
+  private async getWritableConfig(
+    provider: IntegrationProvider,
+    workspaceId?: string | null,
+  ) {
+    if (!workspaceId) {
+      return this.ensureProviderConfig(provider);
     }
-    const configs = await this.prisma.integrationConfig.findMany({
-      orderBy: { provider: 'asc' },
+    const tenantConfig = await this.prisma.integrationConfig.findFirst({
+      where: { provider, workspaceId },
     });
+    if (tenantConfig) return tenantConfig;
+    const globalConfig = await this.findConfig(provider, null);
+    return this.prisma.integrationConfig.create({
+      data: {
+        provider,
+        workspaceId,
+        enabled: globalConfig?.enabled ?? provider !== 'ENTRA_SSO',
+        webhookUrl: globalConfig?.webhookUrl ?? null,
+        tenantId: globalConfig?.tenantId ?? null,
+        simulateFailure: globalConfig?.simulateFailure ?? false,
+      },
+    });
+  }
+
+  async getAllConfigs(workspaceId?: string | null) {
+    const configs = await Promise.all(
+      DEFAULT_PROVIDERS.map((p) => this.ensureProviderConfig(p, workspaceId)),
+    );
     const outboxCounts = await this.prisma.integrationOutboxEvent.groupBy({
       by: ['provider', 'status'],
       _count: { _all: true },
@@ -63,7 +115,9 @@ export class IntegrationsService {
   }
 
   async getPublicStatus() {
-    const configs = await this.prisma.integrationConfig.findMany();
+    const configs = await this.prisma.integrationConfig.findMany({
+      where: { workspaceId: null },
+    });
     return {
       teamsEnabled:
         configs.find((c) => c.provider === 'TEAMS')?.enabled ?? true,
@@ -83,10 +137,11 @@ export class IntegrationsService {
       simulateFailure?: boolean;
     },
     actorUserId?: string,
+    workspaceId?: string | null,
   ) {
-    await this.ensureProviderConfig(provider);
+    const target = await this.getWritableConfig(provider, workspaceId);
     const updated = await this.prisma.integrationConfig.update({
-      where: { provider },
+      where: { id: target.id },
       data: {
         ...(patch.enabled !== undefined ? { enabled: patch.enabled } : {}),
         ...(patch.webhookUrl !== undefined
@@ -113,8 +168,12 @@ export class IntegrationsService {
     return updated;
   }
 
-  async testConnection(provider: IntegrationProvider, actorUserId?: string) {
-    const config = await this.ensureProviderConfig(provider);
+  async testConnection(
+    provider: IntegrationProvider,
+    actorUserId?: string,
+    workspaceId?: string | null,
+  ) {
+    const config = await this.getWritableConfig(provider, workspaceId);
     if (!config.enabled) {
       return {
         provider,
@@ -127,7 +186,7 @@ export class IntegrationsService {
     if (config.simulateFailure) {
       const now = new Date();
       await this.prisma.integrationConfig.update({
-        where: { provider },
+        where: { id: config.id },
         data: {
           lastFailureAt: now,
           lastErrorMessage: `Simulated ${provider} sandbox outage (503 Service Unavailable)`,
@@ -143,7 +202,7 @@ export class IntegrationsService {
 
     const now = new Date();
     await this.prisma.integrationConfig.update({
-      where: { provider },
+      where: { id: config.id },
       data: {
         lastSuccessAt: now,
         lastErrorMessage: null,
@@ -289,7 +348,7 @@ export class IntegrationsService {
         });
 
         await this.prisma.integrationConfig.update({
-          where: { provider: 'OUTLOOK' },
+          where: { id: config.id },
           data: { lastSuccessAt: new Date(), lastErrorMessage: null },
         });
 
@@ -378,7 +437,7 @@ export class IntegrationsService {
       });
 
       await this.prisma.integrationConfig.update({
-        where: { provider: event.provider },
+        where: { id: config.id },
         data: {
           lastFailureAt: now,
           lastErrorMessage: errorMessage,
@@ -411,7 +470,7 @@ export class IntegrationsService {
     });
 
     await this.prisma.integrationConfig.update({
-      where: { provider: event.provider },
+      where: { id: config.id },
       data: {
         lastSuccessAt: now,
         lastErrorMessage: null,

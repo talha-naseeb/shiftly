@@ -46,8 +46,8 @@ export const SkeletonPulse: React.FC<SkeletonPulseProps> = React.memo(
     }, [pulseAnim]);
 
     const barColor = colors.isDark
-      ? 'rgba(59, 110, 156, 0.28)'
-      : 'rgba(0, 44, 82, 0.09)';
+      ? 'rgba(148, 163, 184, 0.16)'
+      : 'rgba(15, 23, 42, 0.07)';
 
     return (
       <Animated.View

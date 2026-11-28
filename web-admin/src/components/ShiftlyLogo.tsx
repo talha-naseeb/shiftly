@@ -1,64 +1,101 @@
 import React from 'react';
+import { cn } from './ui/cn';
 
 export interface ShiftlyLogoProps {
   size?: 'sm' | 'md' | 'lg';
+  surface?: 'auto' | 'dark' | 'light';
   isDark?: boolean;
   showWordmark?: boolean;
+  badge?: string;
+  subtitle?: string;
   className?: string;
 }
 
 export const ShiftlyLogo: React.FC<ShiftlyLogoProps> = ({
   size = 'md',
-  isDark = true,
+  surface,
+  isDark,
   showWordmark = true,
-  className = '',
+  badge,
+  subtitle,
+  className,
 }) => {
-  const badgeSize = size === 'sm' ? 'w-8 h-8' : size === 'lg' ? 'w-12 h-12' : 'w-10 h-10';
-  const iconSize = size === 'sm' ? 20 : size === 'lg' ? 30 : 24;
+  const mode = surface ?? (isDark === undefined ? 'auto' : isDark ? 'dark' : 'light');
+
+  const badgeSize =
+    size === 'sm' ? 'w-7 h-7 rounded-lg' : size === 'lg' ? 'w-10 h-10 rounded-xl' : 'w-8 h-8 rounded-lg';
+  const iconSize = size === 'sm' ? 18 : size === 'lg' ? 26 : 20;
+
+  const wordmarkClass =
+    mode === 'dark'
+      ? 'text-white'
+      : mode === 'light'
+        ? 'text-slate-900'
+        : 'text-ink-primary';
+
+  const subtitleClass =
+    mode === 'dark' ? 'text-slate-400' : 'text-ink-muted';
 
   return (
-    <div className={`flex items-center gap-3 ${className}`}>
-      {/* Concept 02: Dual Shift Pulse Icon */}
+    <div className={cn('flex items-center gap-2.5', className)}>
+      {/* Kinetic Ribbons "S" Mark */}
       <div
-        className={`${badgeSize} rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg border border-white/10 ${
-          isDark ? 'bg-[#002C52]' : 'bg-[#001629]'
-        }`}
+        className={cn(
+          badgeSize,
+          'flex items-center justify-center flex-shrink-0 bg-[#0B1F24] ring-1 ring-inset ring-white/10',
+        )}
       >
         <svg
           width={iconSize}
           height={iconSize}
-          viewBox="0 0 200 200"
+          viewBox="0 0 64 64"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
           aria-hidden="true"
         >
-          {/* Top-Left Navy Wing */}
+          {/* Upper Kinetic Shift Ribbon (Electric Mint) */}
           <path
-            d="M 88 31 L 113 31 L 68 76 L 68 96 L 54 96 C 38 96, 32 86, 40 74 L 88 31 Z"
-            fill="#0F4C7A"
+            d="M27.5 11H49.5C51.6 11 52.6 13.5 51.1 15L29.6 35.6C27.7 37.4 24.7 37.3 22.9 35.4L15.4 27.6C13.3 25.4 13.5 22 15.8 20L24.2 12.6C25.1 11.6 26.3 11 27.5 11Z"
+            fill="#10D98E"
           />
-          {/* Bottom-Right Navy Wing */}
           <path
-            d="M 112 169 L 87 169 L 132 124 L 132 104 L 146 104 C 162 104, 168 114, 160 126 L 112 169 Z"
-            fill="#0F4C7A"
+            d="M35.5 11H49.5C51.6 11 52.6 13.5 51.1 15L29.6 35.6C28.8 36.4 27.7 36.8 26.7 36.9L38.2 25.8C40.1 24 40.2 21 38.4 19.1L31.8 12.2C32.9 11.4 34.2 11 35.5 11Z"
+            fill="#47F0AF"
+            fillOpacity="0.45"
           />
-          {/* Upper White Slash */}
-          <polygon points="173,14 148,14 64,100 89,100" fill="#FFFFFF" />
-          {/* Lower White Slash */}
-          <polygon points="111,104 136,104 52,190 27,190" fill="#FFFFFF" />
-          {/* Vibrant Orange Pulse Beacon */}
-          <circle cx="140" cy="83" r="11" fill="#FE5800" />
+          {/* Lower Kinetic Shift Ribbon (Glacier Teal) */}
+          <path
+            d="M36.5 53H14.5C12.4 53 11.4 50.5 12.9 49L34.4 28.4C36.3 26.6 39.3 26.7 41.1 28.6L48.6 36.4C50.7 38.6 50.5 42 48.2 44L39.8 51.4C38.9 52.4 37.7 53 36.5 53Z"
+            fill="#2DD4BF"
+          />
+          <path
+            d="M28.5 53H14.5C12.4 53 11.4 50.5 12.9 49L34.4 28.4C35.2 27.6 36.3 27.2 37.3 27.1L25.8 38.2C23.9 40 23.8 43 25.6 44.9L32.2 51.8C31.1 52.6 29.8 53 28.5 53Z"
+            fill="#7CEEE0"
+            fillOpacity="0.42"
+          />
         </svg>
       </div>
 
       {showWordmark && (
         <div className="flex flex-col min-w-0">
-          <span className="font-extrabold text-base tracking-tight text-white flex items-center gap-1">
-            Shift<span className="text-[#FE5800]">ly</span>
+          <span
+            className={cn(
+              'font-bold text-[15px] tracking-tight flex items-center gap-1.5 leading-none',
+              wordmarkClass,
+            )}
+          >
+            <span>Shiftly</span>
+            {badge && (
+              <span className="text-[11px] font-medium text-ink-muted">
+                {badge}
+              </span>
+            )}
           </span>
-          <span className="text-[10px] text-slate-400 font-semibold tracking-wider uppercase">
-            Smart Attendance
-          </span>
+          {subtitle && (
+            <span className={cn('text-[11px] font-medium truncate mt-0.5', subtitleClass)}>
+              {subtitle}
+            </span>
+          )}
         </div>
       )}
     </div>

@@ -89,6 +89,7 @@ export class DocumentsService {
     actorUserId: string,
     actorRole: string,
     dto: UploadDocumentDto,
+    workspaceId?: string | null,
   ) {
     if (!dto.fileUrl || !dto.fileUrl.trim()) {
       throw new BadRequestException('Document fileUrl is required.');
@@ -131,6 +132,7 @@ export class DocumentsService {
 
     const created = await this.prisma.employeeDocument.create({
       data: {
+        workspaceId: workspaceId ?? null,
         userId: targetUserId,
         documentType: dto.documentType,
         title: dto.title.trim(),
@@ -185,6 +187,7 @@ export class DocumentsService {
     documentId: string,
     actorUserId: string,
     actorRole: string,
+    workspaceId?: string | null,
   ) {
     const doc = await this.prisma.employeeDocument.findUnique({
       where: { id: documentId },
@@ -204,6 +207,23 @@ export class DocumentsService {
       );
     }
 
+    if (!isOwner) {
+      // HR/Super Admin bypass only applies within the caller's own workspace.
+      if (!workspaceId) {
+        throw new ForbiddenException('Workspace context is required.');
+      }
+      const ownerInWorkspace = await this.prisma.user.findFirst({
+        where: {
+          id: doc.userId,
+          memberships: { some: { workspaceId, status: 'ACTIVE' } },
+        },
+        select: { id: true },
+      });
+      if (!ownerInWorkspace) {
+        throw new NotFoundException('Document not found.');
+      }
+    }
+
     return this.formatDocument(doc);
   }
 
@@ -211,6 +231,7 @@ export class DocumentsService {
     targetUserId: string,
     actorUserId: string,
     actorRole: string,
+    workspaceId?: string | null,
   ) {
     const isOwner = targetUserId === actorUserId;
     const isHrOrSuper =
@@ -222,6 +243,23 @@ export class DocumentsService {
       );
     }
 
+    if (!isOwner) {
+      // HR/Super Admin bypass only applies within the caller's own workspace.
+      if (!workspaceId) {
+        throw new ForbiddenException('Workspace context is required.');
+      }
+      const targetInWorkspace = await this.prisma.user.findFirst({
+        where: {
+          id: targetUserId,
+          memberships: { some: { workspaceId, status: 'ACTIVE' } },
+        },
+        select: { id: true },
+      });
+      if (!targetInWorkspace) {
+        throw new NotFoundException('Employee not found.');
+      }
+    }
+
     const docs = await this.prisma.employeeDocument.findMany({
       where: { userId: targetUserId },
       include: { user: true },
@@ -230,21 +268,29 @@ export class DocumentsService {
     return docs.map((d) => this.formatDocument(d));
   }
 
-  async getAllDocumentsForAdmin() {
+  async getAllDocumentsForAdmin(workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const docs = await this.prisma.employeeDocument.findMany({
+      where: { workspaceId },
       include: { user: true },
       orderBy: [{ expiryDateIso: 'asc' }, { createdAt: 'desc' }],
     });
     return docs.map((d) => this.formatDocument(d));
   }
 
-  async getExpiringDocuments(withinDays = 60) {
+  async getExpiringDocuments(withinDays = 60, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const cutoff = new Date();
     cutoff.setUTCDate(cutoff.getUTCDate() + withinDays);
     const cutoffIso = cutoff.toISOString().slice(0, 10);
 
     const docs = await this.prisma.employeeDocument.findMany({
       where: {
+        workspaceId,
         expiryDateIso: { not: null, lte: cutoffIso },
       },
       include: { user: true },
@@ -258,9 +304,13 @@ export class DocumentsService {
     documentId: string,
     actorUserId: string,
     dto: VerifyDocumentDto,
+    workspaceId?: string | null,
   ) {
-    const existing = await this.prisma.employeeDocument.findUnique({
-      where: { id: documentId },
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    const existing = await this.prisma.employeeDocument.findFirst({
+      where: { id: documentId, workspaceId },
       include: { user: true },
     });
     if (!existing) {
@@ -322,8 +372,8 @@ export class DocumentsService {
     return this.formatDocument(updated);
   }
 
-  async sendExpiryReminders(withinDays = 60, actorUserId?: string) {
-    const expiring = await this.getExpiringDocuments(withinDays);
+  async sendExpiryReminders(withinDays = 60, actorUserId?: string, workspaceId?: string | null) {
+    const expiring = await this.getExpiringDocuments(withinDays, workspaceId);
     const notified: Array<{
       documentId: string;
       userId: string;

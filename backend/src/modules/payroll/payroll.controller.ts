@@ -72,24 +72,30 @@ export class PayrollController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Company-wide monthly payroll total (HR & Super Admin only)' })
-  async getSummary(@Query('period') period?: string) {
-    return this.payrollService.getCompanyPayrollSummary(period);
+  async getSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('period') period?: string,
+  ) {
+    return this.payrollService.getCompanyPayrollSummary(period, user.workspaceId);
   }
 
   @Get('runs')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'List all payroll runs (HR & Super Admin only)' })
-  async listRuns() {
-    return this.payrollService.listPayrollRuns();
+  async listRuns(@CurrentUser() user: AuthenticatedUser) {
+    return this.payrollService.listPayrollRuns(user.workspaceId);
   }
 
   @Get('runs/:id')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get payroll run details and payslips by ID' })
-  async getRun(@Param('id') id: string) {
-    return this.payrollService.getPayrollRunById(id);
+  async getRun(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.payrollService.getPayrollRunById(id, user.workspaceId);
   }
 
   @Post('runs')
@@ -104,6 +110,7 @@ export class PayrollController {
       body?.period,
       actor?.id,
       body?.notes,
+      actor?.workspaceId,
     );
   }
 
@@ -115,7 +122,7 @@ export class PayrollController {
     @Param('id') id: string,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.payrollService.reviewPayrollRun(id, actor?.id);
+    return this.payrollService.reviewPayrollRun(id, actor?.id, actor?.workspaceId);
   }
 
   @Post('runs/:id/lock')
@@ -126,7 +133,7 @@ export class PayrollController {
     @Param('id') id: string,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.payrollService.lockPayrollRun(id, actor?.id);
+    return this.payrollService.lockPayrollRun(id, actor?.id, actor?.workspaceId);
   }
 
   @Post('adjustments')
@@ -144,7 +151,7 @@ export class PayrollController {
     },
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.payrollService.addAdjustment(body, actor?.id);
+    return this.payrollService.addAdjustment(body, actor?.id, actor?.workspaceId);
   }
 
   @Get('wps-export')
@@ -159,6 +166,7 @@ export class PayrollController {
     const csvContent = await this.payrollService.generateMudadWpsFile(
       month,
       actor?.id,
+      actor?.workspaceId,
     );
     await this.audit.record({
       actorUserId: actor?.id ?? null,
@@ -188,6 +196,7 @@ export class PayrollController {
   @ApiOperation({ summary: 'Estimate KSA or UAE EOSB for an employee' })
   getEmployeeEosb(
     @Param('userId') userId: string,
+    @CurrentUser() user: AuthenticatedUser,
     @Query('country') country?: 'SA' | 'AE',
     @Query('terminationType') terminationType?: 'RESIGNATION' | 'TERMINATION',
     @Query('years') years?: string,
@@ -197,6 +206,7 @@ export class PayrollController {
       country === 'AE' ? 'AE' : 'SA',
       terminationType === 'RESIGNATION' ? 'RESIGNATION' : 'TERMINATION',
       years !== undefined ? Number(years) : undefined,
+      user.workspaceId,
     );
   }
 
@@ -204,7 +214,10 @@ export class PayrollController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Audit a payroll run for pay variance, missing punches, and compliance flags' })
-  auditRunAnomalies(@Param('id') id: string) {
-    return this.payrollService.auditRunAnomalies(id);
+  auditRunAnomalies(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.payrollService.auditRunAnomalies(id, user.workspaceId);
   }
 }

@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   UserCheck,
+  Users,
   UserX,
 } from 'lucide-react';
 import type { AdminBranch, AdminEmployee } from '../data/mockAdminData';
@@ -27,6 +28,14 @@ import {
   getEmployeeChecklist,
   toggleChecklistTask,
 } from '../api/copilotApi';
+import { PageHeader } from './ui/PageHeader';
+import { Card } from './ui/Card';
+import { Button } from './ui/Button';
+import { Badge, type BadgeTone } from './ui/Badge';
+import { ModalShell } from './ui/ModalShell';
+import { EmptyState, StateNotice } from './ui/StateNotice';
+import { inputClassName, selectClassName } from './ui/FormControls';
+import { cn } from './ui/cn';
 
 interface EmployeesViewProps {
   isArabic: boolean;
@@ -52,11 +61,8 @@ type TemporaryCredential = { name: string; password: string } | null;
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
-const SELECT_CLASS =
-  'px-3 py-2 rounded-xl text-xs font-semibold bg-slate-50 dark:bg-macq-surfaceDark border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-macq-orange/40';
-
 const ROW_ACTION_CLASS =
-  'rounded-lg p-1.5 text-slate-500 dark:text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-white disabled:cursor-not-allowed disabled:opacity-50';
+  'min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-ink-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 
 export const EmployeesView: React.FC<EmployeesViewProps> = ({
   isArabic,
@@ -264,304 +270,326 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
   const isMutating = (employee: AdminEmployee) => pendingRowId === employee.id;
 
-  const roleBadgeClass = (role: AdminEmployee['role']) =>
-    role === 'SUPER_ADMIN'
-      ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-      : role === 'HR_ADMIN'
-        ? 'bg-teal-500/10 text-teal-600 dark:text-teal-400'
-        : role === 'MANAGER'
-          ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400'
-          : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+  const closeChecklist = useCallback(() => {
+    checklistRequestSeqRef.current += 1;
+    setChecklistTarget(null);
+    setChecklistTasks([]);
+    setNewTaskTitle('');
+    setNewTaskFlow('ONBOARDING');
+    setChecklistError(null);
+    setActionError(null);
+    setChecklistLoading(false);
+    setAddingChecklistTask(false);
+  }, []);
 
-  const statusBadgeClass = (employee: AdminEmployee) =>
+  const roleBadgeTone = (role: AdminEmployee['role']): BadgeTone =>
+    role === 'SUPER_ADMIN'
+      ? 'warning'
+      : role === 'HR_ADMIN'
+        ? 'brand'
+        : role === 'MANAGER'
+          ? 'info'
+          : 'neutral';
+
+  const statusBadgeTone = (employee: AdminEmployee): BadgeTone =>
     employee.status === 'ACTIVE'
-      ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+      ? 'success'
       : employee.status === 'REMOTE'
-        ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20'
-        : 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20';
+        ? 'info'
+        : 'danger';
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-            {isArabic ? 'إدارة الموظفين ودورة الحياة' : 'Employee management'}
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            {isArabic
-              ? 'بيانات حقيقية من الخادم مع ترقيم صفحات، تعديل الملف، وتغييرات التوظيف المسجلة.'
-              : 'Server-paginated records with profile editing and audited lifecycle changes.'}
-          </p>
+      <PageHeader
+        title={isArabic ? 'إدارة الموظفين ودورة الحياة' : 'Employee management'}
+        subtitle={
+          isArabic
+            ? 'بيانات حقيقية من الخادم مع ترقيم صفحات، تعديل الملف، وتغييرات التوظيف المسجلة.'
+            : 'Server-paginated records with profile editing and audited lifecycle changes.'
+        }
+        actions={
+          <Button
+            variant="primary"
+            size="md"
+            onClick={() => {
+              setSelected(null);
+              setDrawer('create');
+            }}
+          >
+            <Plus size={16} aria-hidden="true" />
+            <span>{isArabic ? 'إضافة موظف' : 'Onboard employee'}</span>
+          </Button>
+        }
+      />
+
+      <Card padding="sm">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+          <div className="relative w-full xl:w-72 shrink-0">
+            <Search
+              size={16}
+              aria-hidden="true"
+              className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-muted"
+            />
+            <input
+              type="text"
+              value={searchInput}
+              onChange={(event) => setSearchInput(event.target.value)}
+              placeholder={
+                isArabic ? 'ابحث بالاسم أو الرقم أو المسمى…' : 'Search name, ID, email or title…'
+              }
+              aria-label={isArabic ? 'البحث في الموظفين' : 'Search employees'}
+              className={cn(inputClassName, 'ps-9')}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 flex-1">
+            <select
+              value={query.department}
+              onChange={(event) => updateQuery({ department: event.target.value })}
+              aria-label={isArabic ? 'تصفية حسب القسم' : 'Filter by department'}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="">{isArabic ? 'جميع الأقسام' : 'All departments'}</option>
+              {departments.map((department) => (
+                <option key={department} value={department}>
+                  {department}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={query.branchId}
+              onChange={(event) => updateQuery({ branchId: event.target.value })}
+              aria-label={isArabic ? 'تصفية حسب الفرع' : 'Filter by branch'}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="">{isArabic ? 'جميع الفروع' : 'All branches'}</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {isArabic ? branch.nameAr : branch.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={query.status}
+              onChange={(event) =>
+                updateQuery({ status: event.target.value as QueryState['status'] })
+              }
+              aria-label={isArabic ? 'تصفية حسب الحالة' : 'Filter by status'}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="ACTIVE">{isArabic ? 'النشطون' : 'Active'}</option>
+              <option value="INACTIVE">{isArabic ? 'غير النشطين' : 'Inactive'}</option>
+              <option value="ALL">{isArabic ? 'جميع الحالات' : 'All statuses'}</option>
+            </select>
+
+            <select
+              value={query.sort}
+              onChange={(event) =>
+                updateQuery({ sort: event.target.value as QueryState['sort'] })
+              }
+              aria-label={isArabic ? 'ترتيب حسب' : 'Sort by'}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="employeeId">{isArabic ? 'الرقم الوظيفي' : 'Employee ID'}</option>
+              <option value="name">{isArabic ? 'الاسم' : 'Name'}</option>
+              <option value="department">{isArabic ? 'القسم' : 'Department'}</option>
+              <option value="status">{isArabic ? 'الحالة' : 'Status'}</option>
+            </select>
+
+            <select
+              value={query.direction}
+              onChange={(event) =>
+                updateQuery({ direction: event.target.value as QueryState['direction'] })
+              }
+              aria-label={isArabic ? 'اتجاه الترتيب' : 'Sort direction'}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value="asc">{isArabic ? 'تصاعدي' : 'Ascending'}</option>
+              <option value="desc">{isArabic ? 'تنازلي' : 'Descending'}</option>
+            </select>
+
+            <select
+              value={query.pageSize}
+              onChange={(event) => updateQuery({ pageSize: Number(event.target.value) })}
+              aria-label={isArabic ? 'عدد الصفوف لكل صفحة' : 'Rows per page'}
+              className={cn(selectClassName, 'w-full tabular-nums')}
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size} / {isArabic ? 'صفحة' : 'page'}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setSelected(null);
-            setDrawer('create');
-          }}
-          className="flex items-center gap-1.5 rounded-xl bg-macq-orange px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-macq-orange/20 transition-all hover:bg-macq-orange/90"
-        >
-          <Plus size={16} />
-          <span>{isArabic ? 'إضافة موظف' : 'Onboard employee'}</span>
-        </button>
-      </div>
-
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-macq-borderDark/60 dark:bg-macq-cardDark lg:flex-row lg:items-center lg:justify-between">
-        <div className="relative w-full lg:w-72">
-          <Search
-            size={16}
-            className="absolute left-3 rtl:right-3 rtl:left-auto top-1/2 -translate-y-1/2 text-slate-400"
-          />
-          <input
-            type="text"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder={
-              isArabic ? 'ابحث بالاسم أو الرقم أو المسمى…' : 'Search name, ID, email or title…'
-            }
-            aria-label={isArabic ? 'البحث في الموظفين' : 'Search employees'}
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-macq-orange/40 dark:border-slate-800 dark:bg-macq-surfaceDark dark:text-white rtl:pr-9 rtl:pl-3"
-          />
-        </div>
-
-        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full lg:w-auto">
-          <select
-            value={query.department}
-            onChange={(event) => updateQuery({ department: event.target.value })}
-            aria-label={isArabic ? 'تصفية حسب القسم' : 'Filter by department'}
-            className={SELECT_CLASS}
-          >
-            <option value="">{isArabic ? 'جميع الأقسام' : 'All departments'}</option>
-            {departments.map((department) => (
-              <option key={department} value={department}>
-                {department}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={query.branchId}
-            onChange={(event) => updateQuery({ branchId: event.target.value })}
-            aria-label={isArabic ? 'تصفية حسب الفرع' : 'Filter by branch'}
-            className={SELECT_CLASS}
-          >
-            <option value="">{isArabic ? 'جميع الفروع' : 'All branches'}</option>
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {isArabic ? branch.nameAr : branch.name}
-              </option>
-            ))}
-          </select>
-
-          <select
-            value={query.status}
-            onChange={(event) =>
-              updateQuery({ status: event.target.value as QueryState['status'] })
-            }
-            aria-label={isArabic ? 'تصفية حسب الحالة' : 'Filter by status'}
-            className={SELECT_CLASS}
-          >
-            <option value="ACTIVE">{isArabic ? 'النشطون' : 'Active'}</option>
-            <option value="INACTIVE">{isArabic ? 'غير النشطين' : 'Inactive'}</option>
-            <option value="ALL">{isArabic ? 'جميع الحالات' : 'All statuses'}</option>
-          </select>
-
-          <select
-            value={query.sort}
-            onChange={(event) =>
-              updateQuery({ sort: event.target.value as QueryState['sort'] })
-            }
-            aria-label={isArabic ? 'ترتيب حسب' : 'Sort by'}
-            className={SELECT_CLASS}
-          >
-            <option value="employeeId">{isArabic ? 'الرقم الوظيفي' : 'Employee ID'}</option>
-            <option value="name">{isArabic ? 'الاسم' : 'Name'}</option>
-            <option value="department">{isArabic ? 'القسم' : 'Department'}</option>
-            <option value="status">{isArabic ? 'الحالة' : 'Status'}</option>
-          </select>
-
-          <select
-            value={query.direction}
-            onChange={(event) =>
-              updateQuery({ direction: event.target.value as QueryState['direction'] })
-            }
-            aria-label={isArabic ? 'اتجاه الترتيب' : 'Sort direction'}
-            className={SELECT_CLASS}
-          >
-            <option value="asc">{isArabic ? 'تصاعدي' : 'Ascending'}</option>
-            <option value="desc">{isArabic ? 'تنازلي' : 'Descending'}</option>
-          </select>
-
-          <select
-            value={query.pageSize}
-            onChange={(event) => updateQuery({ pageSize: Number(event.target.value) })}
-            aria-label={isArabic ? 'عدد الصفوف لكل صفحة' : 'Rows per page'}
-            className={SELECT_CLASS}
-          >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size} / {isArabic ? 'صفحة' : 'page'}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
+      </Card>
 
       {error && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-          <span>{error}</span>
-          <button
-            type="button"
-            onClick={() => setReloadToken((token) => token + 1)}
-            className="flex items-center gap-1.5 rounded-lg border border-rose-300 px-2.5 py-1 text-[10px] font-bold transition-colors hover:bg-rose-100 dark:border-rose-500/40 dark:hover:bg-rose-500/20"
-          >
-            <RefreshCw size={12} />
-            {isArabic ? 'إعادة المحاولة' : 'Retry'}
-          </button>
-        </div>
+        <StateNotice
+          tone="error"
+          action={
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setReloadToken((token) => token + 1)}
+            >
+              <RefreshCw size={12} aria-hidden="true" />
+              <span>{isArabic ? 'إعادة المحاولة' : 'Retry'}</span>
+            </Button>
+          }
+        >
+          {error}
+        </StateNotice>
       )}
 
       {actionError && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-          <span>{actionError}</span>
-          <button
-            type="button"
-            onClick={() => setActionError(null)}
-            className="rounded-lg border border-rose-300 px-2.5 py-1 text-[10px] font-bold transition-colors hover:bg-rose-100 dark:border-rose-500/40 dark:hover:bg-rose-500/20"
-          >
-            {isArabic ? 'إخفاء' : 'Dismiss'}
-          </button>
-        </div>
+        <StateNotice
+          tone="error"
+          action={
+            <Button variant="outline" size="sm" onClick={() => setActionError(null)}>
+              {isArabic ? 'إخفاء' : 'Dismiss'}
+            </Button>
+          }
+        >
+          {actionError}
+        </StateNotice>
       )}
 
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-macq-borderDark/60 dark:bg-macq-cardDark">
+      <Card className="p-4 sm:p-6">
         {/* Mobile Responsive Employee Cards (< md) */}
         <div
-          className={`md:hidden space-y-3 transition-opacity ${
-            loading && rows.length > 0 ? 'opacity-60' : ''
-          }`}
+          className={cn(
+            'md:hidden space-y-3 transition-opacity',
+            loading && rows.length > 0 && 'opacity-60',
+          )}
         >
           {loading &&
             rows.length === 0 &&
             Array.from({ length: 3 }).map((_, index) => (
               <div
                 key={`mobile-emp-skel-${index}`}
-                className="h-28 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse"
+                className="h-28 rounded-xl bg-surface-subtle motion-safe:animate-pulse"
               />
             ))}
 
           {!loading && !error && rows.length === 0 && (
-            <div className="py-10 text-center">
-              <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                {isArabic ? 'لا يوجد موظفون مطابقون' : 'No employees match these filters'}
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                {isArabic
+            <EmptyState
+              icon={<Users size={20} aria-hidden="true" />}
+              title={isArabic ? 'لا يوجد موظفون مطابقون' : 'No employees match these filters'}
+              description={
+                isArabic
                   ? 'جرّب مسح البحث أو تغيير الحالة.'
-                  : 'Try clearing the search or changing the status filter.'}
-              </p>
-            </div>
+                  : 'Try clearing the search or changing the status filter.'
+              }
+            />
           )}
 
           {rows.map((employee) => (
             <div
               key={`mobile-emp-${employee.id}`}
-              className="p-4 rounded-xl bg-slate-50 dark:bg-macq-surfaceDark/60 border border-slate-200/70 dark:border-slate-800 space-y-3"
+              className="p-4 rounded-xl bg-surface-subtle/60 border border-line space-y-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  <p className="text-sm font-semibold text-ink-primary truncate">
                     {employee.name}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-xs text-ink-secondary truncate tabular-nums">
                     {employee.employeeId} • {employee.email}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <p className="text-xs text-ink-muted">
                     {employee.jobTitle} ({employee.department})
                   </p>
                 </div>
-                <span
-                  className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold flex-shrink-0 ${statusBadgeClass(
-                    employee,
-                  )}`}
-                >
+                <Badge tone={statusBadgeTone(employee)} className="flex-shrink-0">
                   {employeeStatusLabel(employee, isArabic)}
-                </span>
+                </Badge>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold ${roleBadgeClass(
-                      employee.role,
-                    )}`}
-                  >
-                    {employee.role}
-                  </span>
-                  <span className="text-slate-500 dark:text-slate-400">
-                    {employee.branchName}
-                  </span>
+                  <Badge tone={roleBadgeTone(employee.role)}>{employee.role}</Badge>
+                  <span className="text-ink-muted">{employee.branchName}</span>
                 </div>
-                <span className="font-bold text-slate-900 dark:text-white">
+                <span className="font-bold text-ink-primary tabular-nums">
                   {employee.netSalarySar.toLocaleString()} SAR
                 </span>
               </div>
 
-              <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex flex-wrap items-center justify-end gap-1.5">
-                <button
-                  type="button"
+              <div className="pt-2.5 border-t border-line flex flex-wrap items-center justify-end gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     setSelected(employee);
                     setDrawer('edit');
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
                 >
-                  <Pencil size={13} />
+                  <Pencil size={13} aria-hidden="true" />
                   <span>{isArabic ? 'تعديل' : 'Edit'}</span>
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => {
                     setSelected(employee);
                     setDrawer('change');
                   }}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
                 >
-                  <ArrowRightLeft size={13} />
+                  <ArrowRightLeft size={13} aria-hidden="true" />
                   <span>{isArabic ? 'التوظيف' : 'Change'}</span>
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => void openChecklist(employee)}
                   aria-label={isArabic ? `قائمة مهام ${employee.name}` : `Checklist for ${employee.name}`}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200"
                 >
-                  <ClipboardCheck size={13} />
+                  <ClipboardCheck size={13} aria-hidden="true" />
                   <span>{isArabic ? 'المهام' : 'Checklist'}</span>
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => void handleResetPassword(employee)}
                   disabled={isMutating(employee)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-50"
+                  aria-label={
+                    isArabic
+                      ? `إعادة تعيين كلمة مرور ${employee.name}`
+                      : `Reset password for ${employee.name}`
+                  }
+                  className="px-2.5"
                 >
-                  <KeyRound size={13} />
-                </button>
-                <button
-                  type="button"
+                  <KeyRound size={14} aria-hidden="true" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => void openStatusDialog(employee)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold ${
+                  aria-label={
                     employee.status === 'INACTIVE'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
-                  }`}
+                      ? isArabic
+                        ? `إعادة تنشيط ${employee.name}`
+                        : `Reactivate ${employee.name}`
+                      : isArabic
+                        ? `إلغاء تنشيط ${employee.name}`
+                        : `Deactivate ${employee.name}`
+                  }
+                  className={cn(
+                    'px-2.5',
+                    employee.status === 'INACTIVE'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300'
+                      : 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300',
+                  )}
                 >
                   {employee.status === 'INACTIVE' ? (
-                    <UserCheck size={13} />
+                    <UserCheck size={14} aria-hidden="true" />
                   ) : (
-                    <UserX size={13} />
+                    <UserX size={14} aria-hidden="true" />
                   )}
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -569,13 +597,14 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
 
         {/* Desktop Structured Table (md+) */}
         <div
-          className={`hidden md:block overflow-x-auto transition-opacity ${
-            loading && rows.length > 0 ? 'opacity-60' : ''
-          }`}
+          className={cn(
+            'hidden md:block overflow-x-auto transition-opacity',
+            loading && rows.length > 0 && 'opacity-60',
+          )}
         >
-          <table className="w-full min-w-[960px] border-collapse text-left text-xs rtl:text-right">
+          <table className="w-full min-w-[960px] border-collapse text-start text-xs sm:text-[13px]">
             <thead>
-              <tr className="border-b border-slate-200 bg-slate-50/70 font-bold uppercase tracking-wider text-slate-500 dark:border-zinc-800 dark:bg-zinc-950/40 dark:text-zinc-400">
+              <tr className="border-b border-line bg-surface-subtle text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
                 <th className="px-4 py-3.5">{isArabic ? 'الموظف' : 'Employee'}</th>
                 <th className="px-4 py-3.5">{isArabic ? 'القسم' : 'Department'}</th>
                 <th className="px-4 py-3.5">{isArabic ? 'الفرع' : 'Branch'}</th>
@@ -583,32 +612,33 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                 <th className="px-4 py-3.5">{isArabic ? 'الحالة' : 'Status'}</th>
                 <th className="px-4 py-3.5">{isArabic ? 'عن بُعد' : 'Remote'}</th>
                 <th className="px-4 py-3.5">{isArabic ? 'الصافي (ر.س)' : 'Net (SAR)'}</th>
-                <th className="px-4 py-3.5 text-right rtl:text-left">
+                <th className="px-4 py-3.5 text-end">
                   {isArabic ? 'إجراءات' : 'Actions'}
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-800 dark:divide-zinc-800/60 dark:text-zinc-300">
+            <tbody className="divide-y divide-line text-ink-primary">
               {loading && rows.length === 0 &&
                 Array.from({ length: 5 }).map((_, index) => (
-                  <tr key={`skeleton-${index}`} className="animate-pulse">
+                  <tr key={`skeleton-${index}`} className="motion-safe:animate-pulse">
                     <td className="px-4 py-4" colSpan={8}>
-                      <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800" />
+                      <div className="h-3 w-full rounded bg-surface-subtle" />
                     </td>
                   </tr>
                 ))}
 
               {!loading && !error && rows.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-12 text-center">
-                    <p className="text-sm font-bold text-slate-700 dark:text-slate-200">
-                      {isArabic ? 'لا يوجد موظفون مطابقون' : 'No employees match these filters'}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                      {isArabic
-                        ? 'جرّب مسح البحث أو تغيير الحالة.'
-                        : 'Try clearing the search or changing the status filter.'}
-                    </p>
+                  <td colSpan={8} className="px-4 py-10">
+                    <EmptyState
+                      icon={<Users size={20} aria-hidden="true" />}
+                      title={isArabic ? 'لا يوجد موظفون مطابقون' : 'No employees match these filters'}
+                      description={
+                        isArabic
+                          ? 'جرّب مسح البحث أو تغيير الحالة.'
+                          : 'Try clearing the search or changing the status filter.'
+                      }
+                    />
                   </td>
                 </tr>
               )}
@@ -616,53 +646,37 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               {rows.map((employee) => (
                 <tr
                   key={employee.id}
-                  className="transition-colors hover:bg-slate-50/80 dark:hover:bg-zinc-800/40"
+                  className="transition-colors hover:bg-surface-subtle/60"
                 >
                   <td className="px-4 py-3.5">
                     <div className="flex flex-col">
-                      <span className="font-bold text-slate-900 dark:text-white">
+                      <span className="font-semibold text-ink-primary">
                         {employee.name}
                       </span>
-                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      <span className="text-xs text-ink-secondary tabular-nums">
                         {employee.employeeId} • {employee.email}
                       </span>
-                      <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                      <span className="text-xs text-ink-muted">
                         {employee.jobTitle}
                       </span>
                     </div>
                   </td>
-                  <td className="px-4 py-3.5 font-medium text-slate-700 dark:text-slate-300">
+                  <td className="px-4 py-3.5 font-medium text-ink-secondary">
                     {employee.department}
                   </td>
-                  <td className="px-4 py-3.5 text-slate-600 dark:text-slate-400">
+                  <td className="px-4 py-3.5 text-ink-secondary">
                     {employee.branchName}
                   </td>
                   <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold ${roleBadgeClass(
-                        employee.role,
-                      )}`}
-                    >
-                      {employee.role}
-                    </span>
+                    <Badge tone={roleBadgeTone(employee.role)}>{employee.role}</Badge>
                   </td>
                   <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${statusBadgeClass(
-                        employee,
-                      )}`}
-                    >
+                    <Badge tone={statusBadgeTone(employee)}>
                       {employeeStatusLabel(employee, isArabic)}
-                    </span>
+                    </Badge>
                   </td>
                   <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-block rounded px-2 py-0.5 text-[10px] font-bold ${
-                        employee.isRemoteAllowed
-                          ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400'
-                          : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
-                      }`}
-                    >
+                    <Badge tone={employee.isRemoteAllowed ? 'info' : 'neutral'}>
                       {employee.isRemoteAllowed
                         ? isArabic
                           ? 'مسموح'
@@ -670,18 +684,18 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         : isArabic
                           ? 'غير مسموح'
                           : 'Not allowed'}
-                    </span>
+                    </Badge>
                   </td>
                   <td className="px-4 py-3.5">
-                    <span className="block font-bold text-slate-900 dark:text-white">
+                    <span className="block font-semibold text-ink-primary tabular-nums">
                       {employee.netSalarySar.toLocaleString()}
                     </span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                    <span className="text-xs text-ink-muted tabular-nums">
                       {isArabic ? 'أساسي' : 'Basic'} {employee.basicSalarySar.toLocaleString()}
                     </span>
                   </td>
                   <td className="px-4 py-3.5">
-                    <div className="flex items-center justify-end gap-1 rtl:justify-start">
+                    <div className="flex items-center justify-end gap-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -694,7 +708,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         title={isArabic ? 'تعديل الملف' : 'Edit profile'}
                         className={ROW_ACTION_CLASS}
                       >
-                        <Pencil size={15} />
+                        <Pencil size={15} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -710,7 +724,7 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         title={isArabic ? 'تغيير التوظيف' : 'Employment change'}
                         className={ROW_ACTION_CLASS}
                       >
-                        <ArrowRightLeft size={15} />
+                        <ArrowRightLeft size={15} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -724,15 +738,20 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         title={isArabic ? 'إعادة تعيين كلمة المرور' : 'Reset password'}
                         className={ROW_ACTION_CLASS}
                       >
-                        <KeyRound size={15} />
+                        <KeyRound size={15} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
                         onClick={() => void openChecklist(employee)}
+                        aria-label={
+                          isArabic
+                            ? `قائمة مهام ${employee.name}`
+                            : `Onboarding / Offboarding Checklist for ${employee.name}`
+                        }
                         title={isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding Checklist'}
                         className={ROW_ACTION_CLASS}
                       >
-                        <ClipboardCheck size={15} />
+                        <ClipboardCheck size={15} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
@@ -755,16 +774,17 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                               ? 'إلغاء التنشيط'
                               : 'Deactivate'
                         }
-                        className={`${ROW_ACTION_CLASS} ${
+                        className={cn(
+                          ROW_ACTION_CLASS,
                           employee.status === 'INACTIVE'
                             ? 'hover:text-emerald-600 dark:hover:text-emerald-400'
-                            : 'hover:text-rose-600 dark:hover:text-rose-400'
-                        }`}
+                            : 'hover:text-rose-600 dark:hover:text-rose-400',
+                        )}
                       >
                         {employee.status === 'INACTIVE' ? (
-                          <UserCheck size={15} />
+                          <UserCheck size={15} aria-hidden="true" />
                         ) : (
-                          <UserX size={15} />
+                          <UserX size={15} aria-hidden="true" />
                         )}
                       </button>
                     </div>
@@ -775,34 +795,34 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
           </table>
         </div>
 
-        <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-slate-500 dark:border-zinc-800/60 dark:text-slate-400 sm:flex-row">
-          <span>
+        <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-line pt-4 text-xs text-ink-secondary sm:flex-row">
+          <span className="tabular-nums">
             {isArabic
               ? `${total} موظف • الصفحة ${query.page} من ${totalPages}`
               : `${total} employees • Page ${query.page} of ${totalPages}`}
           </span>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setQuery((current) => ({ ...current, page: current.page - 1 }))}
               disabled={loading || query.page <= 1}
-              className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-macq-borderDark/60 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <ChevronLeft size={14} className="rtl:rotate-180" />
-              {isArabic ? 'السابق' : 'Previous'}
-            </button>
-            <button
-              type="button"
+              <ChevronLeft size={14} aria-hidden="true" className="rtl:rotate-180" />
+              <span>{isArabic ? 'السابق' : 'Previous'}</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setQuery((current) => ({ ...current, page: current.page + 1 }))}
               disabled={loading || query.page >= totalPages}
-              className="flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-macq-borderDark/60 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              {isArabic ? 'التالي' : 'Next'}
-              <ChevronRight size={14} className="rtl:rotate-180" />
-            </button>
+              <span>{isArabic ? 'التالي' : 'Next'}</span>
+              <ChevronRight size={14} aria-hidden="true" className="rtl:rotate-180" />
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
 
       {drawer === 'create' && (
         <EmployeeFormDrawer
@@ -864,30 +884,22 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
       )}
 
       {checklistTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 p-5 space-y-3 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                {checklistTarget.name} — {isArabic ? 'قائمة المهام' : 'Checklist'}
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  checklistRequestSeqRef.current += 1;
-                  setChecklistTarget(null);
-                  setChecklistTasks([]);
-                  setNewTaskTitle('');
-                  setNewTaskFlow('ONBOARDING');
-                  setChecklistError(null);
-                  setActionError(null);
-                  setChecklistLoading(false);
-                  setAddingChecklistTask(false);
-                }}
-                className="text-xs font-bold text-slate-500 hover:text-slate-800 dark:hover:text-white"
-              >
+        <ModalShell
+          open={true}
+          usePortal={false}
+          onClose={closeChecklist}
+          maxWidthClass="max-w-md"
+          closeLabel={isArabic ? 'إغلاق' : 'Close'}
+          title={`${checklistTarget.name} — ${isArabic ? 'قائمة المهام' : 'Checklist'}`}
+          footer={
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={closeChecklist}>
                 {isArabic ? 'إغلاق' : 'Close'}
-              </button>
+              </Button>
             </div>
+          }
+        >
+          <div className="space-y-3">
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
@@ -914,53 +926,60 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                   }
                 }
               }}
-              className="flex flex-wrap items-center gap-2 pt-1"
+              className="flex flex-wrap items-center gap-2"
             >
               <input
                 type="text"
                 value={newTaskTitle}
                 onChange={(e) => setNewTaskTitle(e.target.value)}
                 placeholder={isArabic ? 'إضافة مهمة جديدة...' : 'New task title...'}
-                className="flex-1 min-w-[140px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                aria-label={isArabic ? 'عنوان المهمة الجديدة' : 'New task title'}
+                className={cn(inputClassName, 'flex-1 min-w-[140px]')}
               />
               <select
                 value={newTaskFlow}
                 onChange={(e) => setNewTaskFlow(e.target.value as 'ONBOARDING' | 'OFFBOARDING')}
                 aria-label={isArabic ? 'نوع المسار' : 'Checklist flow'}
-                className="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200"
+                className={selectClassName}
               >
                 <option value="ONBOARDING">ONBOARDING</option>
                 <option value="OFFBOARDING">OFFBOARDING</option>
               </select>
-              <button
+              <Button
                 type="submit"
+                variant="primary"
+                size="sm"
                 disabled={addingChecklistTask || newTaskTitle.trim().length < 2}
-                className="px-3 py-1.5 rounded-xl bg-macq-orange text-white text-xs font-bold disabled:opacity-40"
               >
                 + {isArabic ? 'إضافة' : 'Add Task'}
-              </button>
+              </Button>
             </form>
-            {checklistError && <p className="text-xs text-rose-500">{checklistError}</p>}
+
+            {checklistError && <StateNotice tone="error">{checklistError}</StateNotice>}
+
             {checklistLoading && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-muted">
                 {isArabic ? 'جاري تحميل المهام...' : 'Loading checklist...'}
               </p>
             )}
+
             {!checklistLoading && checklistTasks.length === 0 && !checklistError && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-muted">
                 {isArabic ? 'لا توجد مهام مسجلة.' : 'No checklist tasks found.'}
               </p>
             )}
+
             <div className="space-y-2 max-h-72 overflow-y-auto">
               {checklistTasks.map((task) => (
                 <label
                   key={task.id}
-                  className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 text-xs cursor-pointer"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-subtle/40 p-2.5 text-xs hover:bg-surface-subtle/70 transition-colors cursor-pointer"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <input
                       type="checkbox"
                       checked={task.status === 'DONE'}
+                      className="h-4 w-4 rounded border-line accent-brand-600 dark:accent-brand-400"
                       onChange={async () => {
                         const seq = checklistRequestSeqRef.current;
                         const targetId = checklistTarget.id;
@@ -977,16 +996,24 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                         }
                       }}
                     />
-                    <span className={task.status === 'DONE' ? 'line-through text-slate-400' : 'text-slate-800 dark:text-slate-200'}>
+                    <span
+                      className={
+                        task.status === 'DONE'
+                          ? 'line-through text-ink-muted'
+                          : 'text-ink-primary font-medium'
+                      }
+                    >
                       {task.title}
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold uppercase text-slate-400">{task.flow}</span>
+                  <Badge tone={task.flow === 'OFFBOARDING' ? 'warning' : 'info'}>
+                    {task.flow}
+                  </Badge>
                 </label>
               ))}
             </div>
           </div>
-        </div>
+        </ModalShell>
       )}
     </div>
   );

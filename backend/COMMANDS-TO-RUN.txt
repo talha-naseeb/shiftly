@@ -1,0 +1,10 @@
+Copy each line, paste it in Terminal, press Enter, wait for it to finish, then do the next line.
+
+DO NOT run prisma migrate dev, and DO NOT delete any migration folder.
+The Phase A migration is already applied to the database and has been restored locally.
+If Prisma ever asks to reset the schema, answer N - a reset wipes all data.
+
+cd /Users/talhajutt/Desktop/Mac-HR/backend
+npx prisma migrate status
+npx prisma generate
+npm run build

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import { Building2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminWorkspaceSummary, UserSession } from '../api/adminSession';
 import { ApiError } from '../api/client';
 import {
@@ -8,21 +8,27 @@ import {
   PlatformWorkspaceStatus,
   updatePlatformWorkspace,
 } from '../api/workspacesApi';
+import { Badge, BadgeTone } from './ui/Badge';
+import { Button } from './ui/Button';
+import { Card, CardContent } from './ui/Card';
+import { inputClassName, selectClassName } from './ui/FormControls';
+import { PageHeader } from './ui/PageHeader';
+import { EmptyState, StateNotice } from './ui/StateNotice';
+import { cn } from './ui/cn';
+import { PLAN_LABELS, PLANS } from './workspaces/planLabels';
 
 interface PlatformWorkspacesViewProps {
   isArabic: boolean;
   session: UserSession;
 }
 
-const PLANS: AdminWorkspaceSummary['planCode'][] = [
-  'INDIVIDUAL_FREE',
-  'INDIVIDUAL_PRO',
-  'BUSINESS_STARTER',
-  'BUSINESS_GROWTH',
-  'ENTERPRISE',
-];
-
 const STATUSES: PlatformWorkspaceStatus[] = ['ACTIVE', 'SUSPENDED', 'ARCHIVED'];
+
+function tenantStatusTone(status: PlatformWorkspaceStatus): BadgeTone {
+  if (status === 'ACTIVE') return 'success';
+  if (status === 'SUSPENDED') return 'danger';
+  return 'neutral';
+}
 
 /**
  * Shiftly operator control plane for managing client tenants, plans, seat limits, and status.
@@ -83,11 +89,11 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
 
   if (!session.user.isPlatformAdmin) {
     return (
-      <div className="rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 p-6 text-sm font-semibold text-rose-800 dark:text-rose-200">
+      <StateNotice tone="error">
         {isArabic
           ? 'صلاحيات مشغل المنصة مطلوبة للوصول إلى هذه الصفحة.'
           : 'Platform operator privileges are required to access tenant management.'}
-      </div>
+      </StateNotice>
     );
   }
 
@@ -142,124 +148,121 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
   };
 
   const activeCount = tenants.filter((t) => t.status === 'ACTIVE').length;
-  const suspendedCount = tenants.filter((t) => t.status !== 'ACTIVE').length;
+  const inactiveCount = tenants.filter((t) => t.status !== 'ACTIVE').length;
   const totalUsedSeats = tenants.reduce((sum, t) => sum + t.seats.usedSeats, 0);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-macq-orange">
-            <ShieldCheck size={14} />
+      <PageHeader
+        title={isArabic ? 'إدارة المنصة والعملاء' : 'Platform Tenants & Subscriptions'}
+        subtitle={
+          isArabic
+            ? 'التحكم الحصري لمالك منصة Shiftly في خطط الشركات، المقاعد، وحالة المستأجرين.'
+            : 'Shiftly platform owner control over client workspaces, subscription plans, seat allocation, and tenant status.'
+        }
+        badge={
+          <Badge tone="brand">
+            <ShieldCheck size={12} aria-hidden="true" />
             <span>{isArabic ? 'لوحة مشغل Shiftly' : 'Shiftly Operator Control Plane'}</span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
-            {isArabic ? 'إدارة المنصة والعملاء' : 'Platform Tenants & Subscriptions'}
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            {isArabic
-              ? 'التحكم الحصري لمالك منصة Shiftly في خطط الشركات، المقاعد، وحالة المستأجرين.'
-              : 'Shiftly platform owner control over client workspaces, subscription plans, seat allocation, and tenant status.'}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void loadTenants()}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-macq-cardDark hover:bg-slate-50 dark:hover:bg-slate-800"
-        >
-          <RefreshCw size={14} />
-          <span>{isArabic ? 'تحديث' : 'Refresh'}</span>
-        </button>
-      </div>
+          </Badge>
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={() => void loadTenants()} disabled={loading}>
+            <RefreshCw
+              size={14}
+              className={loading ? 'motion-safe:animate-spin' : ''}
+              aria-hidden="true"
+            />
+            <span>{isArabic ? 'تحديث' : 'Refresh'}</span>
+          </Button>
+        }
+      />
 
       {banner && (
-        <div
-          role="status"
-          className={`rounded-xl px-4 py-3 text-xs font-semibold border ${
-            banner.type === 'ok'
-              ? 'bg-emerald-50 border-emerald-200 text-emerald-800 dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-200'
-              : 'bg-rose-50 border-rose-200 text-rose-800 dark:bg-rose-950/30 dark:border-rose-800 dark:text-rose-200'
-          }`}
-        >
-          {banner.text}
-        </div>
+        <StateNotice tone={banner.type === 'ok' ? 'success' : 'error'}>{banner.text}</StateNotice>
       )}
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-4">
-          <p className="text-[11px] font-bold text-slate-500 uppercase">
+        <Card padding="sm">
+          <p className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
             {isArabic ? 'إجمالي مساحات العمل' : 'Total Tenants'}
           </p>
-          <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{tenants.length}</p>
-        </div>
-        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-4">
-          <p className="text-[11px] font-bold text-slate-500 uppercase">
+          <p className="mt-1 text-2xl font-bold text-ink-primary tabular-nums">{tenants.length}</p>
+        </Card>
+        <Card padding="sm">
+          <p className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
             {isArabic ? 'نشط' : 'Active'}
           </p>
-          <p className="mt-1 text-2xl font-black text-emerald-600">{activeCount}</p>
-        </div>
-        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-4">
-          <p className="text-[11px] font-bold text-slate-500 uppercase">
-            {isArabic ? 'موقوف' : 'Suspended'}
+          <p className="mt-1 text-2xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            {activeCount}
           </p>
-          <p className="mt-1 text-2xl font-black text-rose-600">{suspendedCount}</p>
-        </div>
-        <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-4">
-          <p className="text-[11px] font-bold text-slate-500 uppercase">
+        </Card>
+        <Card padding="sm">
+          <p className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
+            {isArabic ? 'موقوف / مؤرشف' : 'Suspended / Archived'}
+          </p>
+          <p className="mt-1 text-2xl font-bold text-rose-700 dark:text-rose-400 tabular-nums">
+            {inactiveCount}
+          </p>
+        </Card>
+        <Card padding="sm">
+          <p className="text-[11px] font-bold text-ink-muted uppercase tracking-wider">
             {isArabic ? 'المقاعد المستخدمة' : 'Seats In Use'}
           </p>
-          <p className="mt-1 text-2xl font-black text-slate-900 dark:text-white">{totalUsedSeats}</p>
-        </div>
+          <p className="mt-1 text-2xl font-bold text-ink-primary tabular-nums">
+            {totalUsedSeats}
+          </p>
+        </Card>
       </div>
 
-      <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-4 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={isArabic ? 'ابحث باسم الشركة أو المعرف...' : 'Search by company name or slug...'}
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-            />
+      <Card>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search
+                size={14}
+                className="absolute start-3 top-1/2 -translate-y-1/2 text-ink-muted pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                aria-label={isArabic ? 'البحث عن مساحة عمل' : 'Search workspaces'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  isArabic ? 'ابحث باسم الشركة أو المعرف...' : 'Search by company name or slug...'
+                }
+                className={cn(inputClassName, 'ps-9 pe-3')}
+              />
+            </div>
+            <select
+              aria-label={isArabic ? 'تصفية حسب الحالة' : 'Filter by status'}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as PlatformWorkspaceStatus | '')}
+              className={cn(selectClassName, 'w-full sm:w-44')}
+            >
+              <option value="">{isArabic ? 'كل الحالات' : 'All Statuses'}</option>
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
           </div>
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as PlatformWorkspaceStatus | '')}
-            className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold"
-          >
-            <option value="">{isArabic ? 'كل الحالات' : 'All Statuses'}</option>
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-        </div>
 
-        {loading ? (
-          <p className="text-xs text-slate-500 py-6 text-center">
-            {isArabic ? 'جاري تحميل العملاء...' : 'Loading tenants...'}
-          </p>
-        ) : tenants.length === 0 ? (
-          <p className="text-xs text-slate-500 py-6 text-center">
-            {isArabic ? 'لا توجد مساحات عمل مطابقة.' : 'No matching workspaces found.'}
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs text-left rtl:text-right">
-              <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-700 text-[11px] text-slate-500 uppercase">
-                  <th className="py-2 pr-3">{isArabic ? 'مساحة العمل' : 'Workspace'}</th>
-                  <th className="py-2 pr-3">{isArabic ? 'المالك' : 'Owner'}</th>
-                  <th className="py-2 pr-3">{isArabic ? 'الخطة' : 'Plan'}</th>
-                  <th className="py-2 pr-3">{isArabic ? 'المقاعد' : 'Seats'}</th>
-                  <th className="py-2 pr-3">{isArabic ? 'الحالة' : 'Status'}</th>
-                  <th className="py-2">{isArabic ? 'إجراء' : 'Actions'}</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {loading ? (
+            <p className="text-xs text-ink-muted py-8 text-center font-semibold">
+              {isArabic ? 'جاري تحميل العملاء...' : 'Loading tenants...'}
+            </p>
+          ) : tenants.length === 0 ? (
+            <EmptyState
+              icon={<Building2 size={20} />}
+              title={isArabic ? 'لا توجد مساحات عمل مطابقة.' : 'No matching workspaces found.'}
+            />
+          ) : (
+            <>
+              {/* Mobile Tenant Cards (< md) */}
+              <div className="md:hidden space-y-3">
                 {tenants.map((tenant) => {
                   const draft = drafts[tenant.id] ?? {
                     planCode: tenant.planCode,
@@ -267,54 +270,69 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
                   };
                   const isCurrentSessionWs = session.workspace?.id === tenant.id;
                   return (
-                    <tr key={tenant.id} className="align-middle">
-                      <td className="py-3 pr-3">
-                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <span>{tenant.name}</span>
-                          {isCurrentSessionWs && (
-                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-macq-orange/15 text-macq-orange font-bold">
-                              {isArabic ? 'الحالي' : 'CURRENT'}
-                            </span>
-                          )}
+                    <div
+                      key={`mobile-tenant-${tenant.id}`}
+                      className="rounded-xl border border-line bg-surface-subtle/60 p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="text-xs font-bold text-ink-primary">{tenant.name}</p>
+                            {isCurrentSessionWs && (
+                              <Badge tone="brand">{isArabic ? 'الحالي' : 'CURRENT'}</Badge>
+                            )}
+                          </div>
+                          <p className="text-xs text-ink-muted">
+                            {tenant.slug} · {tenant.type}
+                          </p>
                         </div>
-                        <div className="text-[11px] text-slate-500">
-                          {tenant.slug} · {tenant.type}
-                        </div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <div className="font-semibold text-slate-700 dark:text-slate-200">
+                        <Badge tone={tenantStatusTone(tenant.status)}>{tenant.status}</Badge>
+                      </div>
+
+                      <div className="text-xs text-ink-secondary">
+                        <span className="font-semibold text-ink-primary">
                           {tenant.owner?.fullName ?? '—'}
+                        </span>{' '}
+                        · {tenant.owner?.email ?? '—'}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+                            {isArabic ? 'الخطة' : 'Plan'}
+                          </label>
+                          <select
+                            aria-label={
+                              isArabic ? `خطة ${tenant.name}` : `Plan for ${tenant.name}`
+                            }
+                            value={draft.planCode}
+                            onChange={(e) =>
+                              setDrafts((prev) => ({
+                                ...prev,
+                                [tenant.id]: {
+                                  ...draft,
+                                  planCode: e.target.value as AdminWorkspaceSummary['planCode'],
+                                },
+                              }))
+                            }
+                            className={cn(selectClassName, 'w-full')}
+                          >
+                            {PLANS.map((p) => (
+                              <option key={p} value={p}>
+                                {PLAN_LABELS[p] || p}
+                              </option>
+                            ))}
+                          </select>
                         </div>
-                        <div className="text-[11px] text-slate-500">{tenant.owner?.email ?? '—'}</div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <select
-                          value={draft.planCode}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [tenant.id]: {
-                                ...draft,
-                                planCode: e.target.value as AdminWorkspaceSummary['planCode'],
-                              },
-                            }))
-                          }
-                          className="rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1.5 text-xs"
-                        >
-                          {PLANS.map((p) => (
-                            <option key={p} value={p}>
-                              {p}
-                            </option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                            {tenant.seats.usedSeats} /
-                          </span>
+                        <div>
+                          <label className="block text-[11px] font-semibold text-ink-muted mb-1">
+                            {isArabic ? 'المقاعد' : 'Seats'} ({tenant.seats.usedSeats}/)
+                          </label>
                           <input
                             type="number"
+                            aria-label={
+                              isArabic ? `مقاعد ${tenant.name}` : `Seats for ${tenant.name}`
+                            }
                             min={Math.max(1, tenant.seats.usedSeats)}
                             value={draft.seatsPurchased}
                             onChange={(e) =>
@@ -323,64 +341,186 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
                                 [tenant.id]: { ...draft, seatsPurchased: e.target.value },
                               }))
                             }
-                            className="w-20 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 py-1 text-xs"
+                            className={cn(inputClassName, 'tabular-nums')}
                           />
                         </div>
-                      </td>
-                      <td className="py-3 pr-3">
-                        <span
-                          className={`inline-flex px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                            tenant.status === 'ACTIVE'
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                              : 'bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                          }`}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-1">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={busyId === tenant.id}
+                          onClick={() => void handleSave(tenant)}
                         >
-                          {tenant.status}
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            disabled={busyId === tenant.id}
-                            onClick={() => void handleSave(tenant)}
-                            className="px-2.5 py-1.5 rounded-lg bg-macq-orange text-white font-bold hover:opacity-90 disabled:opacity-50"
-                          >
-                            {isArabic ? 'حفظ' : 'Save'}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busyId === tenant.id || isCurrentSessionWs}
-                            onClick={() => void handleToggleStatus(tenant)}
-                            title={
-                              isCurrentSessionWs
-                                ? 'Switch workspaces before suspending your active workspace'
-                                : undefined
-                            }
-                            className={`px-2.5 py-1.5 rounded-lg font-bold border disabled:opacity-40 ${
-                              tenant.status === 'ACTIVE'
-                                ? 'border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300'
-                                : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300'
-                            }`}
-                          >
-                            {tenant.status === 'ACTIVE'
-                              ? isArabic
-                                ? 'إيقاف'
-                                : 'Suspend'
-                              : isArabic
-                                ? 'تفعيل'
-                                : 'Activate'}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                          {isArabic ? 'حفظ' : 'Save'}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={busyId === tenant.id || isCurrentSessionWs}
+                          onClick={() => void handleToggleStatus(tenant)}
+                          title={
+                            isCurrentSessionWs
+                              ? 'Switch workspaces before suspending your active workspace'
+                              : undefined
+                          }
+                          className={
+                            tenant.status === 'ACTIVE'
+                              ? 'border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-500/10'
+                              : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/40 dark:text-emerald-300 dark:hover:bg-emerald-500/10'
+                          }
+                        >
+                          {tenant.status === 'ACTIVE'
+                            ? isArabic
+                              ? 'إيقاف'
+                              : 'Suspend'
+                            : isArabic
+                              ? 'تفعيل'
+                              : 'Activate'}
+                        </Button>
+                      </div>
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+              </div>
+
+              {/* Desktop Table (>= md) */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-xs text-start border-collapse">
+                  <thead>
+                    <tr className="border-b border-line bg-surface-subtle text-[11px] font-bold text-ink-muted uppercase tracking-wider">
+                      <th className="py-2.5 px-3 text-start">{isArabic ? 'مساحة العمل' : 'Workspace'}</th>
+                      <th className="py-2.5 px-3 text-start">{isArabic ? 'المالك' : 'Owner'}</th>
+                      <th className="py-2.5 px-3 text-start">{isArabic ? 'الخطة' : 'Plan'}</th>
+                      <th className="py-2.5 px-3 text-start">{isArabic ? 'المقاعد' : 'Seats'}</th>
+                      <th className="py-2.5 px-3 text-start">{isArabic ? 'الحالة' : 'Status'}</th>
+                      <th className="py-2.5 px-3 text-end">{isArabic ? 'إجراء' : 'Actions'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-line">
+                    {tenants.map((tenant) => {
+                      const draft = drafts[tenant.id] ?? {
+                        planCode: tenant.planCode,
+                        seatsPurchased: String(tenant.seats.seatsPurchased),
+                      };
+                      const isCurrentSessionWs = session.workspace?.id === tenant.id;
+                      return (
+                        <tr key={tenant.id} className="align-middle hover:bg-surface-subtle/50 transition-colors">
+                          <td className="py-3 pe-3 ps-3">
+                            <div className="font-semibold text-ink-primary flex items-center gap-1.5">
+                              <span>{tenant.name}</span>
+                              {isCurrentSessionWs && (
+                                <Badge tone="brand">{isArabic ? 'الحالي' : 'CURRENT'}</Badge>
+                              )}
+                            </div>
+                            <div className="text-xs text-ink-secondary">
+                              {tenant.slug} · {tenant.type}
+                            </div>
+                          </td>
+                          <td className="py-3 pe-3 ps-3">
+                            <div className="font-semibold text-ink-primary">
+                              {tenant.owner?.fullName ?? '—'}
+                            </div>
+                            <div className="text-xs text-ink-secondary">
+                              {tenant.owner?.email ?? '—'}
+                            </div>
+                          </td>
+                          <td className="py-3 pe-3 ps-3">
+                            <select
+                              aria-label={
+                                isArabic ? `خطة ${tenant.name}` : `Plan for ${tenant.name}`
+                              }
+                              value={draft.planCode}
+                              onChange={(e) =>
+                                setDrafts((prev) => ({
+                                  ...prev,
+                                  [tenant.id]: {
+                                    ...draft,
+                                    planCode: e.target.value as AdminWorkspaceSummary['planCode'],
+                                  },
+                                }))
+                              }
+                              className={selectClassName}
+                            >
+                              {PLANS.map((p) => (
+                                <option key={p} value={p}>
+                                  {PLAN_LABELS[p] || p}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                          <td className="py-3 pe-3 ps-3">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-ink-secondary whitespace-nowrap tabular-nums">
+                                {tenant.seats.usedSeats} /
+                              </span>
+                              <input
+                                type="number"
+                                aria-label={
+                                  isArabic ? `مقاعد ${tenant.name}` : `Seats for ${tenant.name}`
+                                }
+                                min={Math.max(1, tenant.seats.usedSeats)}
+                                value={draft.seatsPurchased}
+                                onChange={(e) =>
+                                  setDrafts((prev) => ({
+                                    ...prev,
+                                    [tenant.id]: { ...draft, seatsPurchased: e.target.value },
+                                  }))
+                                }
+                                className={cn(inputClassName, 'w-20 tabular-nums')}
+                              />
+                            </div>
+                          </td>
+                          <td className="py-3 pe-3 ps-3">
+                            <Badge tone={tenantStatusTone(tenant.status)}>{tenant.status}</Badge>
+                          </td>
+                          <td className="py-3 px-3 text-end">
+                            <div className="inline-flex items-center justify-end gap-2">
+                              <Button
+                                variant="primary"
+                                size="sm"
+                                disabled={busyId === tenant.id}
+                                onClick={() => void handleSave(tenant)}
+                              >
+                                {isArabic ? 'حفظ' : 'Save'}
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={busyId === tenant.id || isCurrentSessionWs}
+                                onClick={() => void handleToggleStatus(tenant)}
+                                title={
+                                  isCurrentSessionWs
+                                    ? 'Switch workspaces before suspending your active workspace'
+                                    : undefined
+                                }
+                                className={
+                                  tenant.status === 'ACTIVE'
+                                    ? 'border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-500/10'
+                                    : 'border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-500/40 dark:text-emerald-300 dark:hover:bg-emerald-500/10'
+                                }
+                              >
+                                {tenant.status === 'ACTIVE'
+                                  ? isArabic
+                                    ? 'إيقاف'
+                                    : 'Suspend'
+                                  : isArabic
+                                    ? 'تفعيل'
+                                    : 'Activate'}
+                              </Button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 };

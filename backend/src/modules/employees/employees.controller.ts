@@ -55,25 +55,37 @@ export class EmployeesController {
     private readonly employmentChanges: EmploymentChangesService,
   ) {}
 
+  /**
+   * Services must authorize on the caller's role in the ACTIVE workspace
+   * (workspaceRole), not the global User.role (audit RC-1).
+   */
+  private effectiveUser(user: AuthenticatedUser): AuthenticatedUser {
+    return { ...user, role: (user.workspaceRole ?? user.role) as AuthenticatedUser['role'] };
+  }
+
   @Get()
   @ApiOperation({ summary: 'List employees with search and department filtering' })
   @ApiQuery({ name: 'search', required: false, type: String })
   @ApiQuery({ name: 'department', required: false, type: String })
   @ApiQuery({ name: 'branchId', required: false, type: String })
   async getEmployees(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('search') search?: string,
     @Query('department') department?: string,
     @Query('branchId') branchId?: string,
   ) {
-    return this.employeesService.findAll({ search, department, branchId });
+    return this.employeesService.findAll({ search, department, branchId }, user.workspaceId);
   }
 
   @Get('admin')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Paginated employee and payroll records for the administration console' })
-  async getAdminEmployees(@Query() query: AdminEmployeeQueryDto) {
-    return this.employeesService.findAllForAdmin(query);
+  async getAdminEmployees(
+    @Query() query: AdminEmployeeQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.findAllForAdmin(query, user.workspaceId);
   }
 
   @Get(':id')
@@ -82,15 +94,18 @@ export class EmployeesController {
     @Param('id') id: string,
     @CurrentUser() requester: AuthenticatedUser,
   ) {
-    return this.employeesService.findById(id, requester);
+    return this.employeesService.findById(id, this.effectiveUser(requester));
   }
 
   @Get(':id/changes')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'List employment changes for an employee, newest first' })
-  async listChanges(@Param('id') id: string) {
-    return this.employmentChanges.list(id);
+  async listChanges(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employmentChanges.list(id, user.workspaceId);
   }
 
   @Get(':id/pending-approvals')
@@ -99,8 +114,11 @@ export class EmployeesController {
   @ApiOperation({
     summary: 'Count the requests a manager still has pending before deactivation',
   })
-  async getPendingApprovals(@Param('id') id: string) {
-    return this.employeesService.pendingApprovals(id);
+  async getPendingApprovals(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.employeesService.pendingApprovals(id, user.workspaceId);
   }
 
   @Post(':id/changes')
@@ -112,7 +130,7 @@ export class EmployeesController {
     @Body() dto: EmploymentChangeDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employmentChanges.apply(id, dto, actor);
+    return this.employmentChanges.apply(id, dto, this.effectiveUser(actor), actor.workspaceId);
   }
 
   @Post(':id/deactivate')
@@ -126,7 +144,7 @@ export class EmployeesController {
     @Body() dto: EmploymentStatusDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.deactivate(id, dto.reason, actor);
+    return this.employeesService.deactivate(id, dto.reason, this.effectiveUser(actor), actor.workspaceId);
   }
 
   @Post(':id/reactivate')
@@ -138,7 +156,7 @@ export class EmployeesController {
     @Body() dto: EmploymentStatusDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.reactivate(id, dto.reason, actor);
+    return this.employeesService.reactivate(id, dto.reason, this.effectiveUser(actor), actor.workspaceId);
   }
 
   @Post(':id/reset-password')
@@ -151,7 +169,7 @@ export class EmployeesController {
     @Param('id') id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.resetPassword(id, actor);
+    return this.employeesService.resetPassword(id, this.effectiveUser(actor), actor.workspaceId);
   }
 
   @Post()
@@ -163,7 +181,7 @@ export class EmployeesController {
     @Body() dto: CreateEmployeeDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.create(dto, actor);
+    return this.employeesService.create(dto, this.effectiveUser(actor));
   }
 
   @Patch(':id')
@@ -175,7 +193,7 @@ export class EmployeesController {
     @Body() dto: UpdateEmployeeDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.update(id, dto, actor);
+    return this.employeesService.update(id, dto, this.effectiveUser(actor), actor.workspaceId);
   }
 
   @Get(':id/checklist')
@@ -184,7 +202,7 @@ export class EmployeesController {
     @Param('id') id: string,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.getChecklist(id, actor);
+    return this.employeesService.getChecklist(id, this.effectiveUser(actor));
   }
 
   @Post(':id/checklist')
@@ -196,7 +214,7 @@ export class EmployeesController {
     @Body() body: AddChecklistTaskDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.addChecklistTask(id, body, actor);
+    return this.employeesService.addChecklistTask(id, body, this.effectiveUser(actor));
   }
 
   @Patch(':id/checklist/:taskId')
@@ -209,6 +227,6 @@ export class EmployeesController {
     @Body() body: ToggleChecklistTaskDto,
     @CurrentUser() actor: AuthenticatedUser,
   ) {
-    return this.employeesService.toggleChecklistTask(id, taskId, body.status, actor);
+    return this.employeesService.toggleChecklistTask(id, taskId, body.status, this.effectiveUser(actor));
   }
 }

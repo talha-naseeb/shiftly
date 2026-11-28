@@ -77,7 +77,7 @@ import {
   deriveAvatarInitials,
   EditableEmployeeProfile,
 } from './src/services/profileSettingsService';
-import { darkColors, lightColors, MACQUIRES_PALETTE } from './src/theme/colors';
+import { darkColors, lightColors, MACQUIRES_PALETTE, SHIFTLY_PALETTE } from './src/theme/colors';
 import { AppLanguage, rtlRow, TYPOGRAPHY } from './src/theme/typography';
 import {
   ActionItem,
@@ -781,7 +781,7 @@ function MacqHRApp() {
           onPress={() => setShowOpeningSplash(false)}
           style={[
             styles.lockScreen,
-            { backgroundColor: MACQUIRES_PALETTE.oxfordBlue },
+            { backgroundColor: SHIFTLY_PALETTE.brandNavy },
           ]}
         >
           <StatusBar barStyle="light-content" />
@@ -794,7 +794,7 @@ function MacqHRApp() {
             forceLightWordmark={true}
           />
           <View style={{ position: 'absolute', bottom: 56, alignItems: 'center' }}>
-            <ActivityIndicator size="small" color={MACQUIRES_PALETTE.orangePantone} />
+            <ActivityIndicator size="small" color={SHIFTLY_PALETTE.brandTeal} />
             <Text
               style={{
                 color: '#94A3B8',
@@ -821,8 +821,8 @@ function MacqHRApp() {
             styles.webOuterFrame,
             {
               backgroundColor: darkMode
-                ? MACQUIRES_PALETTE.oxfordBlue
-                : '#DCE3EC',
+                ? SHIFTLY_PALETTE.surfaceCanvasDark
+                : SHIFTLY_PALETTE.borderLight,
             },
           ]}
         >
@@ -852,7 +852,7 @@ function MacqHRApp() {
         <View
           style={[
             styles.webOuterFrame,
-            { backgroundColor: darkMode ? MACQUIRES_PALETTE.oxfordBlue : '#DCE3EC' },
+            { backgroundColor: darkMode ? SHIFTLY_PALETTE.surfaceCanvasDark : SHIFTLY_PALETTE.borderLight },
           ]}
         >
           <SafeAreaView
@@ -924,8 +924,8 @@ function MacqHRApp() {
           styles.webOuterFrame,
           {
             backgroundColor: darkMode
-              ? MACQUIRES_PALETTE.oxfordBlue
-              : '#DCE3EC',
+              ? SHIFTLY_PALETTE.surfaceCanvasDark
+              : SHIFTLY_PALETTE.borderLight,
           },
         ]}
       >

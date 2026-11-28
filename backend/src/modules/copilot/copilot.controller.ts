@@ -22,6 +22,12 @@ export class CopilotController {
 
   @Post('ask')
   ask(@Body() dto: AskCopilotDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.copilotService.ask(dto.question, user);
+    // Authorize on the caller's role in the ACTIVE workspace, not the global
+    // User.role (audit RC-1).
+    const effectiveUser: AuthenticatedUser = {
+      ...user,
+      role: (user.workspaceRole ?? user.role) as AuthenticatedUser['role'],
+    };
+    return this.copilotService.ask(dto.question, effectiveUser);
   }
 }

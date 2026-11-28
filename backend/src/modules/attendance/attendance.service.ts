@@ -125,7 +125,7 @@ export class AttendanceService {
   /**
    * Lazily finds or creates the day container for the user's local date.
    */
-  private async getOrCreateDay(userId: string, user: any, dateIso: string) {
+  private async getOrCreateDay(userId: string, user: any, dateIso: string, workspaceId?: string | null) {
     if (!this.prisma.attendanceDay) {
       return null;
     }
@@ -161,6 +161,7 @@ export class AttendanceService {
       day = await this.prisma.attendanceDay.create({
         data: {
           userId,
+          workspaceId: workspaceId ?? null,
           dateIso,
           mode,
           remoteRequestId,
@@ -176,7 +177,7 @@ export class AttendanceService {
     return day;
   }
 
-  async punch(userId: string, dto: PunchAttendanceDto) {
+  async punch(userId: string, dto: PunchAttendanceDto, workspaceId?: string | null) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { branch: true },
@@ -206,6 +207,12 @@ export class AttendanceService {
       throw new ForbiddenException('Attendance can only be recorded against your assigned branch.');
     }
 
+    // Tenant isolation: a branch that belongs to a workspace can only be
+    // punched against by callers acting in that same workspace.
+    if (branch.workspaceId && branch.workspaceId !== (workspaceId ?? null)) {
+      throw new ForbiddenException('Attendance can only be recorded against a branch in your workspace.');
+    }
+
     const userTimezone = resolveUserTimezone(user);
     const todayIso = getLocalDateIso(new Date(), userTimezone);
 
@@ -229,7 +236,7 @@ export class AttendanceService {
       }
     }
 
-    const todayDay = await this.getOrCreateDay(userId, user, todayIso);
+    const todayDay = await this.getOrCreateDay(userId, user, todayIso, workspaceId);
 
     // Query today's existing punches
     const todayPunches = await this.prisma.attendanceRecord.findMany({
@@ -270,6 +277,7 @@ export class AttendanceService {
         await this.prisma.auditLog.create({
           data: {
             actorUserId: userId,
+            workspaceId: workspaceId ?? null,
             action: 'ATTENDANCE_PUNCH_REJECTED',
             resource: 'AttendanceRecord',
             detailsJson: {
@@ -300,6 +308,7 @@ export class AttendanceService {
     const record = await this.prisma.attendanceRecord.create({
       data: {
         userId,
+        workspaceId: workspaceId ?? null,
         dayId: todayDay?.id,
         branchId: branch.id,
         type: dto.type,
@@ -336,7 +345,7 @@ export class AttendanceService {
 
       if (dto.type === PunchType.CHECK_IN && !todayDay.firstCheckInAt) {
         updateData.firstCheckInAt = now;
-        const shift = await this.resolveActiveShift(userId, (user as any).workspaceId);
+        const shift = await this.resolveActiveShift(userId, workspaceId);
         if (shift) {
           const tz = resolveUserTimezone(user);
           updateData.lateMinutes = calculateShiftLateMinutes(now, tz, shift);
@@ -372,7 +381,7 @@ export class AttendanceService {
         );
         const finalBreakMin = (todayDay.breakMinutes || 0) + additionalBreakMinutes;
         updateData.workingMinutes = Math.max(0, totalElapsedMin - finalBreakMin);
-        const shift = await this.resolveActiveShift(userId, (user as any).workspaceId);
+        const shift = await this.resolveActiveShift(userId, workspaceId);
         if (shift) {
           const tz = resolveUserTimezone(user);
           updateData.overtimeMinutes = calculateShiftOvertimeMinutes(now, tz, shift);
@@ -416,6 +425,7 @@ export class AttendanceService {
       await this.prisma.auditLog.create({
         data: {
           actorUserId: userId,
+          workspaceId: workspaceId ?? null,
           action: 'ATTENDANCE_PUNCH_ACCEPTED',
           resource: 'AttendanceRecord',
           detailsJson: {
@@ -544,12 +554,20 @@ export class AttendanceService {
     });
   }
 
-  async getPendingRemoteRequests(actorUserId: string, actorRole: string) {
+  async getPendingRemoteRequests(actorUserId: string, actorRole: string, workspaceId?: string | null) {
     if (!this.prisma.remoteWorkRequest) return [];
 
     if (actorRole === 'SUPER_ADMIN' || actorRole === 'HR_ADMIN') {
+      if (!workspaceId) {
+        throw new ForbiddenException('A workspace context is required to list pending remote work requests.');
+      }
+      // RemoteWorkRequest has no workspaceId column: scope transitively via
+      // the requester's ACTIVE membership in the caller's workspace.
       return this.prisma.remoteWorkRequest.findMany({
-        where: { status: 'PENDING' },
+        where: {
+          status: 'PENDING',
+          user: { memberships: { some: { workspaceId, status: 'ACTIVE' } } },
+        },
         include: {
           user: { select: { fullName: true, employeeId: true, department: true } },
         },
@@ -577,6 +595,7 @@ export class AttendanceService {
     actorRole: string,
     requestId: string,
     dto: DecideRemoteRequestDto,
+    workspaceId?: string | null,
   ) {
     if (!this.prisma.remoteWorkRequest) throw new NotFoundException('Not available.');
 
@@ -597,11 +616,21 @@ export class AttendanceService {
       throw new ForbiddenException('You cannot decide your own remote work request.');
     }
 
-    // Role check: manager can only decide for direct reports
-    if (actorRole !== 'SUPER_ADMIN' && actorRole !== 'HR_ADMIN') {
-      if (request.user.managerId !== actorUserId) {
-        throw new ForbiddenException('You can only decide requests for your direct reports.');
+    // Role check: HR/Super Admin may only decide requests from their own
+    // workspace (checked transitively via the requester's membership);
+    // managers can only decide for direct reports.
+    if (actorRole === 'SUPER_ADMIN' || actorRole === 'HR_ADMIN') {
+      if (!workspaceId) {
+        throw new ForbiddenException('A workspace context is required to decide remote work requests.');
       }
+      const membership = await this.prisma.membership.findFirst({
+        where: { userId: request.userId, workspaceId, status: 'ACTIVE' },
+      });
+      if (!membership) {
+        throw new NotFoundException('Remote work request not found.');
+      }
+    } else if (request.user.managerId !== actorUserId) {
+      throw new ForbiddenException('You can only decide requests for your direct reports.');
     }
 
     const updated = await this.prisma.remoteWorkRequest.update({
@@ -636,17 +665,19 @@ export class AttendanceService {
 
   // --- Exceptions Management ---
 
-  async getExceptions(status?: string, fromDate?: string, toDate?: string) {
+  async getExceptions(status?: string, fromDate?: string, toDate?: string, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to list attendance exceptions.');
+    }
     if (!this.prisma.attendanceException) return [];
 
-    const where: any = {};
+    // AttendanceException has no workspaceId column: scope via its day.
+    const where: any = { day: { workspaceId } };
     if (status) where.status = status;
     if (fromDate || toDate) {
-      where.day = {
-        dateIso: {
-          gte: fromDate || undefined,
-          lte: toDate || undefined,
-        },
+      where.day.dateIso = {
+        gte: fromDate || undefined,
+        lte: toDate || undefined,
       };
     }
 
@@ -670,7 +701,11 @@ export class AttendanceService {
     actorUserId: string,
     exceptionId: string,
     dto: ReviewExceptionDto,
+    workspaceId?: string | null,
   ) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to review attendance exceptions.');
+    }
     if (!this.prisma.attendanceException) throw new NotFoundException('Not available.');
 
     const exception = await this.prisma.attendanceException.findUnique({
@@ -678,7 +713,7 @@ export class AttendanceService {
       include: { day: true },
     });
 
-    if (!exception) {
+    if (!exception || exception.day?.workspaceId !== workspaceId) {
       throw new NotFoundException('Attendance exception not found.');
     }
 
@@ -731,8 +766,12 @@ export class AttendanceService {
     });
   }
 
-  async getAllAttendance(limit: number = 50) {
+  async getAllAttendance(limit: number = 50, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to list company-wide attendance.');
+    }
     return this.prisma.attendanceRecord.findMany({
+      where: { workspaceId },
       orderBy: { timestamp: 'desc' },
       take: limit,
       include: {
@@ -742,20 +781,23 @@ export class AttendanceService {
     });
   }
 
-  async getAllRecords(limit: number = 100) {
-    return this.getAllAttendance(limit);
+  async getAllRecords(limit: number = 100, workspaceId?: string | null) {
+    return this.getAllAttendance(limit, workspaceId);
   }
 
-  async getTeamAttendance(_managerUserId: string, date?: string) {
-    return this.getTeamStatus(date);
+  async getTeamAttendance(_managerUserId: string, date?: string, workspaceId?: string | null) {
+    return this.getTeamStatus(date, workspaceId);
   }
 
-  async getTeamStatus(date?: string) {
+  async getTeamStatus(date?: string, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to view team attendance.');
+    }
     const targetDate = date || getLocalDateIso(new Date());
 
     if (this.prisma.attendanceDay) {
       const days = await this.prisma.attendanceDay.findMany({
-        where: { dateIso: targetDate },
+        where: { dateIso: targetDate, workspaceId },
         include: {
           user: {
             select: {
@@ -797,7 +839,7 @@ export class AttendanceService {
     }
 
     const records = await this.prisma.attendanceRecord.findMany({
-      where: { dateIso: targetDate },
+      where: { dateIso: targetDate, workspaceId },
       include: {
         user: { select: { fullName: true, employeeId: true, role: true, department: true } },
       },
@@ -820,13 +862,18 @@ export class AttendanceService {
     if (assignment?.shift) return assignment.shift;
     if (!(this.prisma as any).shift?.findFirst) return null;
     return (this.prisma as any).shift.findFirst({
-      where: { ...(workspaceId ? { workspaceId } : {}), isDefault: true },
+      // Never fail open: without a workspace context only the legacy
+      // global (workspaceId = NULL) default shift may match.
+      where: { workspaceId: workspaceId ?? null, isDefault: true },
     });
   }
 
-  async listShifts(workspaceId?: string) {
+  async listShifts(workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to list shifts.');
+    }
     return this.prisma.shift.findMany({
-      where: workspaceId ? { workspaceId } : {},
+      where: { workspaceId },
       include: { _count: { select: { assignments: true } } },
       orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
     });
@@ -864,10 +911,15 @@ export class AttendanceService {
 
   async assignShift(
     dto: { userId: string; shiftId: string; effectiveFrom?: string },
-    workspaceId?: string,
+    workspaceId?: string | null,
   ) {
+    if (!workspaceId) {
+      throw new ForbiddenException('A workspace context is required to assign shifts.');
+    }
     const shift = await this.prisma.shift.findUnique({ where: { id: dto.shiftId } });
-    if (!shift) throw new NotFoundException('Shift not found.');
+    if (!shift || (shift.workspaceId && shift.workspaceId !== workspaceId)) {
+      throw new NotFoundException('Shift not found.');
+    }
     return this.prisma.shiftAssignment.create({
       data: {
         workspaceId: workspaceId ?? null,

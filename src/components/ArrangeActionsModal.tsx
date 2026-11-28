@@ -226,9 +226,7 @@ export const ArrangeActionsModal: React.FC<ArrangeActionsModalProps> = ({
                   style={[
                     styles.validationBox,
                     {
-                      backgroundColor: colors.isDark
-                        ? 'rgba(254, 88, 0, 0.15)'
-                        : '#FFF3E8',
+                      backgroundColor: colors.primarySoft,
                       borderColor: colors.accent,
                     },
                   ]}
@@ -267,9 +265,7 @@ export const ArrangeActionsModal: React.FC<ArrangeActionsModalProps> = ({
                         rtlRow(isRTL),
                         {
                           backgroundColor: isSelected
-                            ? colors.isDark
-                              ? 'rgba(59, 110, 156, 0.22)'
-                              : '#F0F6FC'
+                            ? colors.primarySoft
                             : colors.surfaceSubtle,
                           borderColor: isSelected
                             ? colors.primary
@@ -446,7 +442,7 @@ export const ArrangeActionsModal: React.FC<ArrangeActionsModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 20, 40, 0.65)',
+    backgroundColor: 'rgba(9, 13, 16, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,

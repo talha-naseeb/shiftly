@@ -269,7 +269,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                   <Text style={[styles.activeName, { color: colors.textPrimary }, rtlText(isRTL)]}>
                     {activeWorkspace.name}
                   </Text>
-                  <View style={[styles.badge, { backgroundColor: MACQUIRES_PALETTE.orangePantone }]}>
+                  <View style={[styles.badge, { backgroundColor: colors.primary }]}>
                     <Text style={styles.badgeText}>{activeWorkspace.type}</Text>
                   </View>
                 </View>
@@ -303,7 +303,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                   placeholderTextColor={colors.textMuted}
                 />
                 <TouchableOpacity
-                  style={[styles.primaryBtn, { backgroundColor: MACQUIRES_PALETTE.orangePantone }]}
+                  style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
                   onPress={handleConvertToBusiness}
                   disabled={busyId === 'convert'}
                 >
@@ -341,7 +341,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                       styles.wsItem,
                       rtlRow(isRTL),
                       {
-                        borderColor: isActive ? MACQUIRES_PALETTE.orangePantone : colors.border,
+                        borderColor: isActive ? colors.primary : colors.border,
                         backgroundColor: colors.background,
                       },
                     ]}
@@ -392,8 +392,8 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                       style={[
                         styles.typeChip,
                         {
-                          borderColor: selected ? MACQUIRES_PALETTE.orangePantone : colors.border,
-                          backgroundColor: selected ? MACQUIRES_PALETTE.orangePantone : colors.background,
+                          borderColor: selected ? colors.primary : colors.border,
+                          backgroundColor: selected ? colors.primary : colors.background,
                         },
                       ]}
                       onPress={() => setNewType(type)}
@@ -453,7 +453,7 @@ export const WorkspaceModal: React.FC<WorkspaceModalProps> = ({
                 autoCapitalize="none"
               />
               <TouchableOpacity
-                style={[styles.primaryBtn, { backgroundColor: MACQUIRES_PALETTE.bdazzledBlue }]}
+                style={[styles.primaryBtn, { backgroundColor: colors.primary }]}
                 onPress={handleAcceptInvite}
                 disabled={busyId === 'invite'}
               >

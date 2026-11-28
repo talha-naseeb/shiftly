@@ -51,7 +51,7 @@ import {
   validateInviteTokenInput,
   validateWorkspaceCreationInput,
 } from '../services/workspaceService';
-import { MACQUIRES_PALETTE, darkColors, lightColors } from '../theme/colors';
+import { MACQUIRES_PALETTE, SHIFTLY_PALETTE, darkColors, lightColors } from '../theme/colors';
 import { rtlRow, rtlText } from '../theme/typography';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -125,14 +125,22 @@ const RIYADH_HQ = MACQUIRES_BRANCHES[0];
 describeSuite(
   'Sprint 1 & 4: Official Macquires Design System & Bilingual RTL Rules',
   () => {
-    itCase('TC-1.1: Enforces exact Macquires official hex palette tokens', () => {
-      assertEqual(MACQUIRES_PALETTE.oxfordBlue, '#001629');
-      assertEqual(MACQUIRES_PALETTE.prussianBlue, '#002C52');
-      assertEqual(MACQUIRES_PALETTE.indigoDye, '#293F66');
-      assertEqual(MACQUIRES_PALETTE.bdazzledBlue, '#3F5678');
-      assertEqual(MACQUIRES_PALETTE.davysGrey, '#555555');
-      assertEqual(MACQUIRES_PALETTE.spanishGrey, '#999999');
-      assertEqual(MACQUIRES_PALETTE.orangePantone, '#FE5800');
+    itCase('TC-1.1: Enforces exact Shiftly Web-Admin unified hex palette tokens', () => {
+      assertEqual(SHIFTLY_PALETTE.brand600, '#0F766E');
+      assertEqual(SHIFTLY_PALETTE.brand500, '#0D9488');
+      assertEqual(SHIFTLY_PALETTE.brand400, '#2DD4BF');
+      assertEqual(SHIFTLY_PALETTE.brandTeal, '#10D98E');
+      assertEqual(SHIFTLY_PALETTE.brandNavy, '#0B1F24');
+      assertEqual(SHIFTLY_PALETTE.surfaceCanvasLight, '#F8FAFC');
+      assertEqual(SHIFTLY_PALETTE.surfaceCanvasDark, '#090D10');
+      assertEqual(SHIFTLY_PALETTE.surfaceCardDark, '#11161B');
+      assertEqual(SHIFTLY_PALETTE.borderDark, '#1F2933');
+      assertEqual(lightColors.background, '#F8FAFC');
+      assertEqual(lightColors.primary, '#0F766E');
+      assertEqual(darkColors.background, '#090D10');
+      assertEqual(darkColors.surface, '#11161B');
+      assertEqual(darkColors.primary, '#0D9488');
+      assertEqual(darkColors.accent, '#2DD4BF');
     });
 
     itCase(
@@ -548,17 +556,17 @@ describeSuite(
   'Sprint 7: Official MacqHR Concept A ("People + M Crown") Logo Specification',
   () => {
     itCase(
-      'TC-7.1: Enforces Concept A ("People + M Crown") strict Macquires brand colors in Light & Dark modes',
+      'TC-7.1: Enforces Concept A ("People + M Crown") unified Shiftly brand colors in Light & Dark modes',
       () => {
         const lightSpec = getMacqLogoSpec(false);
         const darkSpec = getMacqLogoSpec(true);
 
         assertEqual(lightSpec.conceptId, 'CONCEPT_A_PEOPLE_M_CROWN');
-        assertEqual(lightSpec.colors.badgeBackground, MACQUIRES_PALETTE.prussianBlue);
-        assertEqual(darkSpec.colors.badgeBackground, MACQUIRES_PALETTE.oxfordBlue);
-        assertEqual(lightSpec.colors.badgeBorder, MACQUIRES_PALETTE.indigoDye);
-        assertEqual(lightSpec.colors.accentOrange, MACQUIRES_PALETTE.orangePantone);
-        assertEqual(lightSpec.colors.mStroke, MACQUIRES_PALETTE.white);
+        assertEqual(lightSpec.colors.badgeBackground, SHIFTLY_PALETTE.brand600);
+        assertEqual(darkSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(lightSpec.colors.badgeBorder, SHIFTLY_PALETTE.brand700);
+        assertEqual(lightSpec.colors.accentOrange, SHIFTLY_PALETTE.brandTeal);
+        assertEqual(lightSpec.colors.mStroke, SHIFTLY_PALETTE.white);
       }
     );
 
@@ -570,39 +578,36 @@ describeSuite(
         assertEqual(spec.viewBox, '0 0 48 48');
         assertEqual(spec.humanApexCircle.cx, 24);
         assertEqual(spec.humanApexCircle.cy, 12.5);
-        assertEqual(spec.humanApexCircle.fill, MACQUIRES_PALETTE.orangePantone);
+        assertEqual(spec.humanApexCircle.fill, SHIFTLY_PALETTE.brandTeal);
         assertTrue(spec.mPillarsPath.startsWith('M9 36V16'));
         assertEqual(spec.baseVerificationBarPath, 'M16 39H32');
       }
     );
 
     itCase(
-      'TC-SH.1: Enforces Concept 02 ("The Dual Shift Pulse") official brand palette and concept ID',
+      'TC-SH.1: Enforces Kinetic Ribbons ("S" Mark) unified Shiftly Web-Admin brand palette and concept ID',
       () => {
         const lightSpec = getShiftlyLogoSpec(false);
         const darkSpec = getShiftlyLogoSpec(true);
 
-        assertEqual(lightSpec.conceptId, 'CONCEPT_DUAL_SHIFT_PULSE');
-        assertEqual(lightSpec.viewBox, '0 0 200 200');
-        assertEqual(lightSpec.colors.badgeBackground, MACQUIRES_PALETTE.prussianBlue);
-        assertEqual(darkSpec.colors.badgeBackground, MACQUIRES_PALETTE.oxfordBlue);
-        assertEqual(lightSpec.colors.pulseOrange, MACQUIRES_PALETTE.orangePantone);
-        assertEqual(lightSpec.colors.whiteSlash, MACQUIRES_PALETTE.white);
+        assertEqual(lightSpec.conceptId, 'CONCEPT_KINETIC_RIBBONS');
+        assertEqual(lightSpec.viewBox, '0 0 64 64');
+        assertEqual(lightSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(darkSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(lightSpec.colors.upperRibbon, SHIFTLY_PALETTE.brandTeal);
+        assertEqual(lightSpec.colors.lowerRibbon, SHIFTLY_PALETTE.brand400);
       }
     );
 
     itCase(
-      'TC-SH.2: Generates valid vector geometry for Dual Shift Pulse wings and central attendance radar telemetry',
+      'TC-SH.2: Generates valid vector geometry for Kinetic Ribbons upper and lower shift ribbons',
       () => {
         const spec = getShiftlyLogoSpec(false);
 
-        assertTrue(spec.upperNavyWingPath.startsWith('M88 31L113 31'));
-        assertTrue(spec.lowerNavyWingPath.startsWith('M112 169L87 169'));
-        assertEqual(spec.upperWhiteSlashPoints, '173,14 148,14 64,100 89,100');
-        assertEqual(spec.lowerWhiteSlashPoints, '111,104 136,104 52,190 27,190');
-        assertEqual(spec.radarPulseCenter.cx, 140);
-        assertEqual(spec.radarPulseCenter.cy, 83);
-        assertEqual(spec.radarPulseCenter.r, 11);
+        assertTrue(spec.upperRibbonPath.startsWith('M27.5 11H49.5'));
+        assertTrue(spec.upperHighlightPath.startsWith('M35.5 11H49.5'));
+        assertTrue(spec.lowerRibbonPath.startsWith('M36.5 53H14.5'));
+        assertTrue(spec.lowerHighlightPath.startsWith('M28.5 53H14.5'));
       }
     );
   }

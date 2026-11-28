@@ -36,8 +36,8 @@ export class IntegrationsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Get all integration configs and outbox summary (HR/Super Admin)' })
-  async getAdminConfigs() {
-    return this.integrationsService.getAllConfigs();
+  async getAdminConfigs(@CurrentUser() user: AuthenticatedUser) {
+    return this.integrationsService.getAllConfigs(user.workspaceId);
   }
 
   @Patch('admin/configs/:provider')
@@ -56,7 +56,7 @@ export class IntegrationsController {
     },
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.integrationsService.updateConfig(provider, body, actor?.id);
+    return this.integrationsService.updateConfig(provider, body, actor?.id, actor?.workspaceId);
   }
 
   @Post('admin/configs/:provider/test')
@@ -68,7 +68,7 @@ export class IntegrationsController {
     @Param('provider') provider: IntegrationProvider,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.integrationsService.testConnection(provider, actor?.id);
+    return this.integrationsService.testConnection(provider, actor?.id, actor?.workspaceId);
   }
 
   @Get('admin/outbox')

@@ -55,7 +55,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
     role: 'EMPLOYEE',
     labelEn: 'Employee',
     labelAr: 'موظف',
-    badgeColor: '#3B6E9C',
+    badgeColor: '#0F766E',
     permissions: [
       'attendance:self',
       'leaves:self',
@@ -72,7 +72,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
     role: 'MANAGER',
     labelEn: 'Line Manager',
     labelAr: 'مدير مباشر',
-    badgeColor: '#FE5800',
+    badgeColor: '#0D9488',
     permissions: [
       'attendance:self',
       'leaves:self',
@@ -134,7 +134,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
     role: 'ADMIN',
     labelEn: 'Executive Admin',
     labelAr: 'المسؤول الرئيسي',
-    badgeColor: '#031D38',
+    badgeColor: '#0B1F24',
     permissions: [
       'attendance:self',
       'leaves:self',

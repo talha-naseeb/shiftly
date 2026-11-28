@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 import {
   CreateNotificationDto,
@@ -183,18 +183,26 @@ export class NotificationsService {
   async sendMissingAttendanceReminders(
     dto: MissingAttendanceReminderDto = {},
     actorUserId?: string,
+    workspaceId?: string | null,
   ) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const dateIso =
       dto.dateIso?.trim() ||
       new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 
     const activeEmployees = await this.prisma.user.findMany({
-      where: { isActive: true, isAttendanceExempt: false },
+      where: {
+        isActive: true,
+        isAttendanceExempt: false,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: { id: true, employeeId: true, fullName: true, email: true },
     });
 
     const attendanceDays = await this.prisma.attendanceDay.findMany({
-      where: { dateIso },
+      where: { dateIso, workspaceId },
       select: { userId: true, status: true, firstCheckInAt: true, lastCheckOutAt: true },
     });
     const byUser = new Map(attendanceDays.map((d) => [d.userId, d]));
@@ -253,9 +261,15 @@ export class NotificationsService {
    * Sends a targeted HR document or compliance request notification (push + in-app + email outbox)
    * to a specific employee.
    */
-  async sendHrDocumentRequest(dto: HrDocumentRequestDto, actorUserId: string) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: dto.userId },
+  async sendHrDocumentRequest(dto: HrDocumentRequestDto, actorUserId: string, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    const target = await this.prisma.user.findFirst({
+      where: {
+        id: dto.userId,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: { id: true, employeeId: true, email: true, fullName: true },
     });
     if (!target) {

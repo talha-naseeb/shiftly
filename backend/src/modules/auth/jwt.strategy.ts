@@ -103,6 +103,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       employeeId: user.employeeId,
       email: user.email,
       role: user.role,
+      // Tenant authorization must use the membership role of the ACTIVE
+      // workspace, not the global User.role (Phase A RC-1). Global role is
+      // only the fallback when there is no workspace context.
+      effectiveRole: workspaceRole ?? user.role,
       branchId: user.branchId,
       name: `${user.firstName} ${user.lastName}`,
       canAccessWebAdmin: user.canAccessWebAdmin,

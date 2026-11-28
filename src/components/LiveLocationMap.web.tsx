@@ -53,7 +53,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: colors.isDark ? colors.surfaceSubtle : '#E8EEF5',
+          backgroundColor: colors.surfaceSubtle,
         },
       ]}
     >

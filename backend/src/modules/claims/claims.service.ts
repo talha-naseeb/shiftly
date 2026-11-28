@@ -83,9 +83,20 @@ export class ClaimsService {
     return target;
   }
 
-  async ensureDefaultPolicies() {
+  /**
+   * Seeds the default policies for one workspace. A null workspaceId seeds
+   * the global defaults (shared fallback policies).
+   *
+   * NOTE: policy uniqueness is per-workspace (@@unique([workspaceId,
+   * category])), and a null workspaceId cannot be used reliably in a Prisma
+   * composite-unique `where`, so seeding uses findFirst + create manually
+   * instead of upsert.
+   */
+  async ensureDefaultPolicies(workspaceId?: string | null) {
+    const wsId = workspaceId ?? null;
     const existing =
       (await this.prisma.reimbursementPolicy?.findMany({
+        where: { workspaceId: wsId },
         orderBy: { category: 'asc' },
       })) ?? [];
 
@@ -95,27 +106,55 @@ export class ClaimsService {
 
     const results = [];
     for (const spec of DEFAULT_REIMBURSEMENT_POLICIES) {
-      const policy = await this.prisma.reimbursementPolicy.upsert({
-        where: { category: spec.category },
-        create: {
-          category: spec.category,
-          monthlyCapHalalas: spec.monthlyCapHalalas,
-          annualCapHalalas: spec.annualCapHalalas,
-          requiresReceipt: spec.requiresReceipt,
-          allowDirectToHr: spec.allowDirectToHr,
-          isActive: true,
-        },
-        update: {},
+      let policy = await this.prisma.reimbursementPolicy.findFirst({
+        where: { category: spec.category, workspaceId: wsId },
       });
+      if (!policy) {
+        policy = await this.prisma.reimbursementPolicy.create({
+          data: {
+            category: spec.category,
+            workspaceId: wsId,
+            monthlyCapHalalas: spec.monthlyCapHalalas,
+            annualCapHalalas: spec.annualCapHalalas,
+            requiresReceipt: spec.requiresReceipt,
+            allowDirectToHr: spec.allowDirectToHr,
+            isActive: true,
+          },
+        });
+      }
       results.push(policy);
     }
     return results;
   }
 
-  async getPoliciesForUser(userId: string, periodInput?: string) {
+  /**
+   * Resolves the policy for a category in a workspace, falling back to the
+   * global (workspaceId = null) policy when the workspace has none of its own.
+   */
+  private async findPolicy(
+    category: ClaimCategory,
+    workspaceId?: string | null,
+  ) {
+    const wsId = workspaceId ?? null;
+    const own = await this.prisma.reimbursementPolicy.findFirst({
+      where: { category, workspaceId: wsId },
+    });
+    if (own || wsId === null) {
+      return own;
+    }
+    return this.prisma.reimbursementPolicy.findFirst({
+      where: { category, workspaceId: null },
+    });
+  }
+
+  async getPoliciesForUser(
+    userId: string,
+    periodInput?: string,
+    workspaceId?: string | null,
+  ) {
     const period = this.normalizePeriod(periodInput);
     const yearPrefix = period.slice(0, 4);
-    const policies = await this.ensureDefaultPolicies();
+    const policies = await this.ensureDefaultPolicies(workspaceId ?? null);
 
     const userClaims =
       (await this.prisma.reimbursementClaim?.findMany({
@@ -166,17 +205,25 @@ export class ClaimsService {
     category: ClaimCategory,
     dto: UpdateClaimPolicyDto,
     actorUserId?: string,
+    workspaceId?: string | null,
   ) {
-    await this.ensureDefaultPolicies();
-    const existing = await this.prisma.reimbursementPolicy.findUnique({
-      where: { category },
+    // HR/Admin path: fails closed without a caller workspace, and only ever
+    // edits that workspace's own policy (never the global defaults).
+    if (!workspaceId) {
+      throw new ForbiddenException(
+        'Workspace context is required to update claim policies.',
+      );
+    }
+    await this.ensureDefaultPolicies(workspaceId);
+    const existing = await this.prisma.reimbursementPolicy.findFirst({
+      where: { category, workspaceId },
     });
     if (!existing) {
       throw new NotFoundException(`Policy for category ${category} not found.`);
     }
 
     const updated = await this.prisma.reimbursementPolicy.update({
-      where: { category },
+      where: { id: existing.id },
       data: {
         monthlyCapHalalas:
           dto.monthlyCapSar !== undefined
@@ -256,7 +303,11 @@ export class ClaimsService {
    * M11.1–M11.3: Submits a reimbursement claim with receipt validation,
    * policy cap checks, and two-stage or direct-to-HR medical routing.
    */
-  async submitClaim(userId: string, dto: SubmitClaimDto) {
+  async submitClaim(
+    userId: string,
+    dto: SubmitClaimDto,
+    workspaceId?: string | null,
+  ) {
     if (!dto.receiptUrl || !dto.receiptUrl.trim()) {
       throw new BadRequestException(
         'A supporting receipt or medical bill attachment is required.',
@@ -273,8 +324,8 @@ export class ClaimsService {
     const amountHalalas = sarToHalalas(dto.amountSar);
 
     // Check if the target payroll period is already LOCKED
-    const existingRun = await this.prisma.payrollRun?.findUnique({
-      where: { period },
+    const existingRun = await this.prisma.payrollRun?.findFirst({
+      where: { period, workspaceId: workspaceId ?? null },
     });
     if (existingRun && existingRun.status === 'LOCKED') {
       throw new ConflictException(
@@ -289,10 +340,8 @@ export class ClaimsService {
       throw new NotFoundException('Employee not found.');
     }
 
-    await this.ensureDefaultPolicies();
-    const policy = await this.prisma.reimbursementPolicy.findUnique({
-      where: { category: dto.category },
-    });
+    await this.ensureDefaultPolicies(workspaceId ?? null);
+    const policy = await this.findPolicy(dto.category, workspaceId ?? null);
     if (!policy || !policy.isActive) {
       throw new BadRequestException(
         `Reimbursement category ${dto.category} is not active.`,
@@ -362,6 +411,7 @@ export class ClaimsService {
     const created = await this.prisma.reimbursementClaim.create({
       data: {
         userId,
+        workspaceId: workspaceId ?? null,
         category: dto.category,
         period,
         amountHalalas,
@@ -424,7 +474,12 @@ export class ClaimsService {
    * M11.3: Enforces strict medical privacy — line managers cannot view
    * private Medical/Insurance claims or claims from outside their hierarchy.
    */
-  async getClaimById(claimId: string, actorUserId: string, actorRole: string) {
+  async getClaimById(
+    claimId: string,
+    actorUserId: string,
+    actorRole: string,
+    workspaceId?: string | null,
+  ) {
     const claim = await this.prisma.reimbursementClaim.findUnique({
       where: { id: claimId },
       include: { user: true },
@@ -437,7 +492,21 @@ export class ClaimsService {
     const isHrOrSuper =
       actorRole === UserRole.HR_ADMIN || actorRole === UserRole.SUPER_ADMIN;
 
-    if (isOwner || isHrOrSuper) {
+    if (isOwner) {
+      return this.formatClaim(claim);
+    }
+
+    if (isHrOrSuper) {
+      // Tenant isolation: HR access requires the claim to be in the
+      // caller's own workspace (fails closed without one).
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR claim access.',
+        );
+      }
+      if (claim.workspaceId !== workspaceId) {
+        throw new NotFoundException('Reimbursement claim not found.');
+      }
       return this.formatClaim(claim);
     }
 
@@ -458,13 +527,24 @@ export class ClaimsService {
     throw new ForbiddenException('Access denied to this reimbursement claim.');
   }
 
-  async getPendingClaims(actorUserId: string, actorRole: string) {
+  async getPendingClaims(
+    actorUserId: string,
+    actorRole: string,
+    workspaceId?: string | null,
+  ) {
     if (
       actorRole === UserRole.HR_ADMIN ||
       actorRole === UserRole.SUPER_ADMIN
     ) {
+      // HR branch is workspace-scoped and fails closed without a workspace.
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required to view pending claims.',
+        );
+      }
       const claims = await this.prisma.reimbursementClaim.findMany({
         where: {
+          workspaceId,
           status: {
             in: [ClaimStatus.PENDING_MANAGER, ClaimStatus.PENDING_HR],
           },
@@ -493,8 +573,14 @@ export class ClaimsService {
     throw new ForbiddenException('Not authorized to view pending claims.');
   }
 
-  async getAllClaimsForAdmin(period?: string) {
-    const where: any = {};
+  async getAllClaimsForAdmin(period?: string, workspaceId?: string | null) {
+    // Admin console is workspace-scoped and fails closed without a workspace.
+    if (!workspaceId) {
+      throw new ForbiddenException(
+        'Workspace context is required to view claims.',
+      );
+    }
+    const where: any = { workspaceId };
     if (period) {
       where.period = this.normalizePeriod(period);
     }
@@ -517,6 +603,7 @@ export class ClaimsService {
     actorUserId: string,
     actorRole: string,
     dto: ClaimDecisionDto,
+    workspaceId?: string | null,
   ) {
     const claim = await this.prisma.reimbursementClaim.findUnique({
       where: { id: claimId },
@@ -526,14 +613,30 @@ export class ClaimsService {
       throw new NotFoundException('Reimbursement claim not found.');
     }
 
+    const isHrOrSuper =
+      actorRole === UserRole.HR_ADMIN || actorRole === UserRole.SUPER_ADMIN;
+
+    // Tenant isolation: the Stage-2 HR decision path (and any HR override)
+    // is only valid for claims in the caller's own workspace.
+    if (isHrOrSuper) {
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR claim decisions.',
+        );
+      }
+      if (claim.workspaceId !== workspaceId) {
+        throw new NotFoundException('Reimbursement claim not found.');
+      }
+    }
+
     // Rule: Once a claim is linked to a locked payroll run, its amount and status are immutable.
     if (claim.payrollRun && claim.payrollRun.status === 'LOCKED') {
       throw new ConflictException(
         'Claim is linked to a LOCKED payroll run and is immutable.',
       );
     }
-    const periodRun = await this.prisma.payrollRun?.findUnique({
-      where: { period: claim.period },
+    const periodRun = await this.prisma.payrollRun?.findFirst({
+      where: { period: claim.period, workspaceId: claim.workspaceId },
     });
     if (periodRun && periodRun.status === 'LOCKED') {
       throw new ConflictException(
@@ -557,9 +660,6 @@ export class ClaimsService {
     if (claim.status === ClaimStatus.APPROVED) {
       return this.formatClaim(claim);
     }
-
-    const isHrOrSuper =
-      actorRole === UserRole.HR_ADMIN || actorRole === UserRole.SUPER_ADMIN;
 
     // Stage 1: Line Manager decision
     if (claim.stage === ClaimStage.STAGE_1_MANAGER && !isHrOrSuper) {
@@ -719,6 +819,7 @@ export class ClaimsService {
         claim.period,
         actorUserId,
         periodRun.notes ?? undefined,
+        claim.workspaceId,
       );
     }
 
@@ -746,7 +847,12 @@ export class ClaimsService {
     return this.formatClaim(refreshed);
   }
 
-  async cancelClaim(claimId: string, actorUserId: string, actorRole: string) {
+  async cancelClaim(
+    claimId: string,
+    actorUserId: string,
+    actorRole: string,
+    workspaceId?: string | null,
+  ) {
     const claim = await this.prisma.reimbursementClaim.findUnique({
       where: { id: claimId },
       include: { user: true, payrollRun: true },
@@ -762,13 +868,26 @@ export class ClaimsService {
       throw new ForbiddenException('You can only cancel your own claims.');
     }
 
+    // Tenant isolation: an HR/Super Admin cancelling someone else's claim
+    // may only do so inside their own workspace.
+    if (!isOwner && isHrOrSuper) {
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR claim cancellations.',
+        );
+      }
+      if (claim.workspaceId !== workspaceId) {
+        throw new NotFoundException('Reimbursement claim not found.');
+      }
+    }
+
     if (claim.payrollRun && claim.payrollRun.status === 'LOCKED') {
       throw new ConflictException(
         'Claim is linked to a LOCKED payroll run and is immutable.',
       );
     }
-    const periodRun = await this.prisma.payrollRun?.findUnique({
-      where: { period: claim.period },
+    const periodRun = await this.prisma.payrollRun?.findFirst({
+      where: { period: claim.period, workspaceId: claim.workspaceId },
     });
     if (periodRun && periodRun.status === 'LOCKED') {
       throw new ConflictException(
@@ -791,6 +910,7 @@ export class ClaimsService {
         claim.period,
         actorUserId,
         periodRun.notes ?? undefined,
+        claim.workspaceId,
       );
     }
 

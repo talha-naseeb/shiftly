@@ -1,0 +1,41 @@
+Phase A tenant isolation - grouped commits. Copy each block, paste in Terminal, Enter.
+Run git status FIRST and check the output before committing anything.
+Only the files listed below belong to this fix - leave any other local changes uncommitted.
+
+cd /Users/talhajutt/Desktop/Mac-HR
+git branch --show-current
+git status --short
+
+Commit 1 - auth core:
+git add backend/src/modules/auth/jwt.strategy.ts backend/src/common/guards/roles.guard.ts backend/src/common/decorators/current-user.decorator.ts
+git commit -m "fix(auth): authorize tenant endpoints on workspace membership role (Phase A RC-1)"
+
+Commit 2 - schema + migration + indexes + test fixture fix:
+git add backend/prisma/schema.prisma backend/prisma/migrations/20261128140000_phase_a_tenant_isolation/migration.sql backend/test/utils/fixtures.ts
+git commit -m "feat(prisma): per-workspace uniques for PayrollRun/Branch, workspaceId on CompanyHoliday/ReimbursementPolicy/IntegrationConfig, workspace + user-data indexes (Phase A)"
+
+Commit 3 - employees + copilot:
+git add backend/src/modules/employees/employees.service.ts backend/src/modules/employees/employees.controller.ts backend/src/modules/employees/employment-changes.service.ts backend/src/modules/employees/organization-guard.service.ts backend/src/modules/copilot/copilot.service.ts backend/src/modules/copilot/copilot.controller.ts
+git commit -m "fix(employees,copilot): workspace-scope admin reads/writes, fail closed without workspace context (Phase A F-02/F-11)"
+
+Commit 4 - leaves + claims:
+git add backend/src/modules/leaves/leaves.service.ts backend/src/modules/leaves/leaves.controller.ts backend/src/modules/claims/claims.service.ts backend/src/modules/claims/claims.controller.ts
+git commit -m "fix(leaves,claims): workspace-scope HR paths and decisions, per-workspace reimbursement policies (Phase A F-04/F-05)"
+
+Commit 5 - attendance + payroll:
+git add backend/src/modules/attendance/attendance.service.ts backend/src/modules/attendance/attendance.controller.ts backend/src/modules/payroll/payroll.service.ts backend/src/modules/payroll/payroll.controller.ts
+git commit -m "fix(attendance,payroll): per-workspace payroll runs via workspaceId_period, scoped admin views and remote decisions (Phase A F-01/F-07)"
+
+Commit 6 - branches, directory, documents, audit-logs, notifications, integrations:
+git add backend/src/modules/branches/branches.service.ts backend/src/modules/branches/branches.controller.ts backend/src/modules/directory/directory.service.ts backend/src/modules/directory/directory.controller.ts backend/src/modules/documents/documents.service.ts backend/src/modules/documents/documents.controller.ts backend/src/modules/audit-logs/audit-logs.service.ts backend/src/modules/audit-logs/audit-logs.controller.ts backend/src/modules/notifications/notifications.service.ts backend/src/modules/notifications/notifications.controller.ts backend/src/modules/integrations/integrations.service.ts backend/src/modules/integrations/integrations.controller.ts
+git commit -m "fix(tenancy): workspace-scope branches, directory, documents, audit logs, notifications, per-workspace integration configs (Phase A F-03/F-06/F-08/F-09/F-10)"
+
+Optional Commit 7 - the PRD document from 27 Nov (separate from the code fix):
+git add docs/prd/PRD-next-phases.md
+git commit -m "docs: Shiftly next-phases PRD (2+1 architecture, Emerald + Sand theme, recruitment deferred)"
+
+Do NOT commit: COMMITS-TO-RUN.txt, backend/COMMANDS-TO-RUN.txt (helper files), backend/prisma/seed.ts, App.tsx, app.json, src/, web-admin/ (pre-existing local changes, not part of Phase A - review separately).
+
+Finally, check and push:
+git log --oneline -6
+git push

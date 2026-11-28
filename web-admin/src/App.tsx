@@ -2,6 +2,8 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Sidebar, AdminTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AdminLoginScreen } from './components/AdminLoginScreen';
+import { StateNotice } from './components/ui/StateNotice';
+import { Button } from './components/ui/Button';
 import {
   clearAdminSession,
   getStoredAdminSession,
@@ -27,7 +29,7 @@ import {
   AdminLeaveItem,
   LivePunchLog,
 } from './data/mockAdminData';
-import { pathForTab, tabFromPath } from './router';
+import { LOGIN_PATH, pathForTab, tabFromPath } from './router';
 
 const THEME_STORAGE_KEY = 'macqhr:admin:theme';
 const LANG_STORAGE_KEY = 'macqhr:admin:lang';
@@ -100,22 +102,35 @@ export const App: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedPunch, setSelectedPunch] = useState<LivePunchLog | null>(null);
 
-  const navigateTab = useCallback((tab: AdminTab) => {
-    setCurrentTab(tab);
-    if (typeof window !== 'undefined') {
-      const targetPath = pathForTab(tab);
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({ tab }, '', targetPath);
+  const workspaceSlug = session?.workspace?.slug;
+
+  const navigateTab = useCallback(
+    (tab: AdminTab) => {
+      setCurrentTab(tab);
+      if (typeof window !== 'undefined') {
+        const targetPath = pathForTab(tab, workspaceSlug);
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab }, '', targetPath);
+        }
       }
-    }
-  }, []);
+    },
+    [workspaceSlug],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    // Normalize "/" to "/overview" (or "/workspaces" when ?invite= is present) on initial mount
+    if (!session) {
+      const loginCanonical = LOGIN_PATH + window.location.search;
+      if (window.location.pathname + window.location.search !== loginCanonical) {
+        window.history.replaceState({ tab: 'login' }, '', loginCanonical);
+      }
+      return;
+    }
+    // Normalize "/" or "/workspace/login" to "/:slug/dashboard" (or "/:slug/workspaces" when ?invite= is present)
     const hasInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
     const resolved: AdminTab = hasInvite ? 'workspaces' : tabFromPath(window.location.pathname);
-    const canonical = pathForTab(resolved) + window.location.search;
+    setCurrentTab(resolved);
+    const canonical = pathForTab(resolved, workspaceSlug) + window.location.search;
     if (window.location.pathname + window.location.search !== canonical) {
       window.history.replaceState({ tab: resolved }, '', canonical);
     }
@@ -124,7 +139,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [session, workspaceSlug]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -341,7 +356,7 @@ export const App: React.FC = () => {
       setPayroll(null);
       setSelectedPunch(null);
       if (typeof window === 'undefined' || !new URLSearchParams(window.location.search).get('invite')) {
-        navigateTab('overview');
+        setCurrentTab('overview');
       }
       setSessionExpiredNotice(
         isArabic
@@ -352,7 +367,7 @@ export const App: React.FC = () => {
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () =>
       window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
-  }, [isArabic, navigateTab, resetRouteCache]);
+  }, [isArabic, resetRouteCache]);
 
   const handleLogout = () => {
     clearAdminSession();
@@ -367,7 +382,7 @@ export const App: React.FC = () => {
     setPayroll(null);
     setSelectedPunch(null);
     if (typeof window === 'undefined' || !new URLSearchParams(window.location.search).get('invite')) {
-      navigateTab('overview');
+      setCurrentTab('overview');
     }
   };
 
@@ -400,19 +415,50 @@ export const App: React.FC = () => {
   }
 
   const pendingLeavesCount = leaves
-    ? leaves.filter((leave) => leave.status === 'PENDING').length
+    ? leaves.filter(
+        (leave) =>
+          leave.status === 'PENDING' ||
+          leave.status === 'PENDING_MANAGER' ||
+          leave.status === 'PENDING_HR',
+      ).length
     : undefined;
 
   const routeFallback = (
-    <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-8 text-center shadow-sm">
-      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-        {isArabic ? 'جاري تحميل بيانات القسم...' : `Loading /${currentTab} view…`}
-      </p>
+    <div
+      className="space-y-5 motion-safe:animate-pulse"
+      aria-busy="true"
+      aria-label={isArabic ? 'جاري تحميل بيانات القسم' : `Loading ${currentTab} view`}
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <div className="h-7 w-48 rounded-lg bg-surface-subtle" />
+          <div className="h-4 w-72 max-w-full rounded-lg bg-surface-subtle" />
+        </div>
+        <div className="h-9 w-32 rounded-xl bg-surface-subtle" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((slot) => (
+          <div
+            key={slot}
+            className="rounded-xl border border-line bg-surface-card p-5 shadow-card space-y-3"
+          >
+            <div className="h-3.5 w-24 rounded bg-surface-subtle" />
+            <div className="h-7 w-20 rounded bg-surface-subtle" />
+            <div className="h-3 w-32 rounded bg-surface-subtle" />
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-line bg-surface-card p-5 shadow-card space-y-3">
+        <div className="h-5 w-44 rounded bg-surface-subtle" />
+        <div className="h-48 w-full rounded-xl bg-surface-subtle/70" />
+      </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-macq-surfaceDark text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-screen bg-surface-canvas text-ink-primary flex">
       <div className="hidden md:block">
         <Sidebar
           currentTab={currentTab}
@@ -458,13 +504,7 @@ export const App: React.FC = () => {
 
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          isArabic
-            ? isCollapsed
-              ? 'md:mr-20'
-              : 'md:mr-64'
-            : isCollapsed
-              ? 'md:ml-20'
-              : 'md:ml-64'
+          isCollapsed ? 'md:ms-20' : 'md:ms-64'
         }`}
       >
         <Header
@@ -482,15 +522,21 @@ export const App: React.FC = () => {
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           {loadError && (
-            <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
-              <span>{loadError}</span>
-              <button
-                onClick={() => void loadRouteData(currentTab, true)}
-                className="ml-3 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
-              >
-                {isArabic ? 'إعادة المحاولة' : 'Retry'}
-              </button>
-            </div>
+            <StateNotice
+              tone="error"
+              className="mb-4"
+              action={
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => void loadRouteData(currentTab, true)}
+                >
+                  {isArabic ? 'إعادة المحاولة' : 'Retry'}
+                </Button>
+              }
+            >
+              {loadError}
+            </StateNotice>
           )}
 
           <Suspense fallback={routeFallback}>
@@ -639,4 +685,3 @@ export const App: React.FC = () => {
 };
 
 export default App;
-

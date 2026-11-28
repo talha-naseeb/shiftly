@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "primaryColor": "#002C52",
+    "primaryColor": "#0F766E",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.macquires.shiftly",
@@ -21,7 +21,7 @@
       "package": "com.macquires.shiftly",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#001629"
+        "backgroundColor": "#0B1F24"
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
@@ -46,7 +46,7 @@
         {
           "image": "./assets/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#001629"
+          "backgroundColor": "#0B1F24"
         }
       ]
     ],

@@ -15,6 +15,7 @@ export interface AuthenticatedUser {
   workspaceId?: string | null;
   membershipId?: string | null;
   workspaceRole?: string | null;
+  effectiveRole?: string;
 }
 
 export const CurrentUser = createParamDecorator(

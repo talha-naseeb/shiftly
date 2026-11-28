@@ -113,13 +113,9 @@ export const ExecutiveSidebarDrawer: React.FC<ExecutiveSidebarDrawerProps> = ({
 
   const activePreset = getAvatarPresetById(profile.avatarPresetId);
 
-  // Uses our existing Light / Dark theme tokens (Clean White in Light mode, Oxford Dark in Dark mode)
-  const drawerBackground = colors.isDark
-    ? MACQUIRES_PALETTE.oxfordBlue
-    : colors.surface;
-  const signOutPillBg = colors.isDark
-    ? MACQUIRES_PALETTE.prussianBlue
-    : colors.background;
+  // Uses unified Shiftly Web-Admin surfaces (#FFFFFF light, #11161B dark)
+  const drawerBackground = colors.surface;
+  const signOutPillBg = colors.surfaceSubtle;
 
   return (
     <Modal
@@ -541,7 +537,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   backdropOverlay: {
-    backgroundColor: 'rgba(0, 22, 41, 0.45)',
+    backgroundColor: 'rgba(9, 13, 16, 0.55)',
   },
   sidebarSheet: {
     height: '100%',

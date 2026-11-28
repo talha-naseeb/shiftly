@@ -1,8 +1,12 @@
-import React, { useState } from 'react';
-import { X } from 'lucide-react';
+import React, { useId, useState } from 'react';
 import type { AdminBranch, AdminEmployee } from '../data/mockAdminData';
 import { applyEmploymentChange } from '../api/employeesApi';
 import { getStoredAdminSession } from '../api/adminSession';
+import { DrawerShell } from './ui/DrawerShell';
+import { Button } from './ui/Button';
+import { StateNotice } from './ui/StateNotice';
+import { FormField, inputClassName, selectClassName, textareaClassName } from './ui/FormControls';
+import { cn } from './ui/cn';
 
 type ChangeType =
   | 'TRANSFER'
@@ -20,11 +24,6 @@ interface EmploymentChangeDrawerProps {
   onClose: () => void;
   onApplied: () => Promise<void> | void;
 }
-
-const FIELD_CLASS =
-  'w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-macq-surfaceDark border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-macq-orange/40 disabled:opacity-60';
-
-const LABEL_CLASS = 'block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1';
 
 const NO_MANAGER = '__none__';
 
@@ -64,6 +63,7 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
   onClose,
   onApplied,
 }) => {
+  const formId = useId();
   const storedRole = getStoredAdminSession()?.user.role;
   // A non-SUPER_ADMIN actor must not be able to touch a SUPER_ADMIN target's role: the
   // server only refuses to remove the last active one, so a mid-tier demotion succeeds.
@@ -182,282 +182,251 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
     }
   };
 
-  const inputError = (key: string) =>
-    fieldErrors[key] ? (
-      <p className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
-        {fieldErrors[key]}
-      </p>
-    ) : null;
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-label={isArabic ? 'تغيير بيانات التوظيف' : 'Employment change'}
+    <DrawerShell
+      open={true}
+      onClose={onClose}
+      widthClass="max-w-lg"
+      closeLabel={isArabic ? 'إغلاق لوحة التغيير' : 'Close change panel'}
+      title={
+        <span className="flex items-center gap-2">
+          <span className="h-2.5 w-2.5 rounded-full bg-brand-500" aria-hidden="true" />
+          <span>{isArabic ? 'تغيير بيانات التوظيف' : 'Employment change'}</span>
+        </span>
+      }
+      subtitle={
+        <span className="tabular-nums">
+          {employee.name} • {employee.employeeId}
+        </span>
+      }
+      footer={
+        <div className="flex items-center justify-end gap-2">
+          <Button variant="outline" size="md" onClick={onClose} disabled={pending}>
+            {isArabic ? 'إلغاء' : 'Cancel'}
+          </Button>
+          <Button type="submit" form={formId} variant="primary" size="md" loading={pending}>
+            {pending
+              ? isArabic
+                ? 'جارٍ التطبيق…'
+                : 'Applying…'
+              : isArabic
+                ? 'تطبيق التغيير'
+                : 'Apply change'}
+          </Button>
+        </div>
+      }
     >
-      <div className="h-full w-full max-w-lg overflow-y-auto bg-white dark:bg-macq-cardDark border-s border-slate-200 dark:border-macq-borderDark/60 shadow-2xl">
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 dark:border-macq-borderDark/60 bg-white/95 dark:bg-macq-cardDark/95 px-4 sm:px-6 py-4 backdrop-blur">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-macq-orange" />
-              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
-                {isArabic ? 'تغيير بيانات التوظيف' : 'Employment change'}
-              </h3>
-            </div>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {employee.name} • {employee.employeeId}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={isArabic ? 'إغلاق لوحة التغيير' : 'Close change panel'}
-            className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-800 dark:hover:bg-slate-800 dark:hover:text-white"
+      <form id={formId} onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+        <FormField label={isArabic ? 'نوع التغيير' : 'Change type'} htmlFor="change-type">
+          <select
+            id="change-type"
+            value={type}
+            onChange={(event) => {
+              const nextType = event.target.value as ChangeType;
+              if (nextType === 'ROLE' && !canChangeTargetRole) return;
+              setType(nextType);
+              setFieldErrors({});
+            }}
+            className={cn(selectClassName, 'w-full')}
           >
-            <X size={18} />
-          </button>
+            {changeTypes.map((option) => (
+              <option key={option} value={option}>
+                {typeLabel(option, isArabic)}
+              </option>
+            ))}
+          </select>
+        </FormField>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField
+            label={isArabic ? 'تاريخ السريان' : 'Effective date'}
+            htmlFor="change-date"
+            error={fieldErrors.effectiveDate}
+          >
+            <input
+              id="change-date"
+              type="date"
+              value={effectiveDate}
+              max={today}
+              aria-invalid={Boolean(fieldErrors.effectiveDate) || undefined}
+              onChange={(event) => setEffectiveDate(event.target.value)}
+              className={cn(inputClassName, 'tabular-nums')}
+            />
+          </FormField>
+
+          <FormField
+            label={isArabic ? 'السبب' : 'Reason'}
+            htmlFor="change-reason"
+            required
+            error={fieldErrors.reason}
+            hint={`${reason.trim().length}/300`}
+          >
+            <textarea
+              id="change-reason"
+              value={reason}
+              rows={2}
+              maxLength={300}
+              aria-invalid={Boolean(fieldErrors.reason) || undefined}
+              onChange={(event) => setReason(event.target.value)}
+              className={textareaClassName}
+              placeholder={
+                isArabic
+                  ? 'اذكر سبب التغيير (3–300 حرف)'
+                  : 'Record why this change is happening (3–300 characters)'
+              }
+            />
+          </FormField>
         </div>
 
-        <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4 px-4 sm:px-6 py-5">
-          <div>
-            <label htmlFor="change-type" className={LABEL_CLASS}>
-              {isArabic ? 'نوع التغيير' : 'Change type'}
-            </label>
+        {type === 'TRANSFER' && (
+          <FormField
+            label={isArabic ? 'الفرع الجديد' : 'Destination branch'}
+            htmlFor="change-branch"
+            error={fieldErrors.branchId}
+          >
             <select
-              id="change-type"
-              value={type}
-              onChange={(event) => {
-                const nextType = event.target.value as ChangeType;
-                if (nextType === 'ROLE' && !canChangeTargetRole) return;
-                setType(nextType);
-                setFieldErrors({});
-              }}
-              className={FIELD_CLASS}
+              id="change-branch"
+              value={branchId}
+              aria-invalid={Boolean(fieldErrors.branchId) || undefined}
+              onChange={(event) => setBranchId(event.target.value)}
+              className={cn(selectClassName, 'w-full')}
             >
-              {changeTypes.map((option) => (
-                <option key={option} value={option}>
-                  {typeLabel(option, isArabic)}
+              <option value="">{isArabic ? 'اختر الفرع' : 'Select a branch'}</option>
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {isArabic ? branch.nameAr : branch.name}
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
+        )}
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label htmlFor="change-date" className={LABEL_CLASS}>
-                {isArabic ? 'تاريخ السريان' : 'Effective date'}
-              </label>
+        {type === 'PROMOTION' && (
+          <FormField
+            label={isArabic ? 'المسمى الوظيفي الجديد' : 'New job title'}
+            htmlFor="change-title"
+            error={fieldErrors.jobTitle}
+          >
+            <input
+              id="change-title"
+              type="text"
+              value={jobTitle}
+              maxLength={120}
+              aria-invalid={Boolean(fieldErrors.jobTitle) || undefined}
+              onChange={(event) => setJobTitle(event.target.value)}
+              className={inputClassName}
+            />
+          </FormField>
+        )}
+
+        {type === 'SALARY' && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <FormField label={isArabic ? 'الأساسي' : 'Basic (SAR)'} htmlFor="change-basic">
               <input
-                id="change-date"
-                type="date"
-                value={effectiveDate}
-                max={today}
-                onChange={(event) => setEffectiveDate(event.target.value)}
-                className={FIELD_CLASS}
+                id="change-basic"
+                type="number"
+                min={0}
+                step="0.01"
+                value={basicSalarySar}
+                aria-invalid={Boolean(fieldErrors.salary) || undefined}
+                onChange={(event) => setBasicSalarySar(event.target.value)}
+                className={cn(inputClassName, 'tabular-nums')}
               />
-              {inputError('effectiveDate')}
-            </div>
-            <div>
-              <label htmlFor="change-reason" className={LABEL_CLASS}>
-                {isArabic ? 'السبب' : 'Reason'}
-              </label>
-              <textarea
-                id="change-reason"
-                value={reason}
-                rows={2}
-                maxLength={300}
-                onChange={(event) => setReason(event.target.value)}
-                className={FIELD_CLASS}
-                placeholder={
-                  isArabic ? 'اذكر سبب التغيير (3–300 حرف)' : 'Record why this change is happening (3–300 characters)'
-                }
+            </FormField>
+            <FormField label={isArabic ? 'السكن' : 'Housing (SAR)'} htmlFor="change-housing">
+              <input
+                id="change-housing"
+                type="number"
+                min={0}
+                step="0.01"
+                value={housingAllowanceSar}
+                aria-invalid={Boolean(fieldErrors.salary) || undefined}
+                onChange={(event) => setHousingAllowanceSar(event.target.value)}
+                className={cn(inputClassName, 'tabular-nums')}
               />
-              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-                {reason.trim().length}/300
+            </FormField>
+            <FormField label={isArabic ? 'النقل' : 'Transport (SAR)'} htmlFor="change-transport">
+              <input
+                id="change-transport"
+                type="number"
+                min={0}
+                step="0.01"
+                value={transportAllowanceSar}
+                aria-invalid={Boolean(fieldErrors.salary) || undefined}
+                onChange={(event) => setTransportAllowanceSar(event.target.value)}
+                className={cn(inputClassName, 'tabular-nums')}
+              />
+            </FormField>
+            {fieldErrors.salary && (
+              <p
+                role="alert"
+                className="sm:col-span-3 text-[11px] font-medium text-rose-600 dark:text-rose-400"
+              >
+                {fieldErrors.salary}
               </p>
-              {inputError('reason')}
-            </div>
+            )}
           </div>
+        )}
 
-          {type === 'TRANSFER' && (
-            <div>
-              <label htmlFor="change-branch" className={LABEL_CLASS}>
-                {isArabic ? 'الفرع الجديد' : 'Destination branch'}
-              </label>
-              <select
-                id="change-branch"
-                value={branchId}
-                onChange={(event) => setBranchId(event.target.value)}
-                className={FIELD_CLASS}
-              >
-                <option value="">{isArabic ? 'اختر الفرع' : 'Select a branch'}</option>
-                {branches.map((branch) => (
-                  <option key={branch.id} value={branch.id}>
-                    {isArabic ? branch.nameAr : branch.name}
+        {type === 'ROLE' && (
+          <FormField label={isArabic ? 'الصلاحية الجديدة' : 'New role'} htmlFor="change-role">
+            <select
+              id="change-role"
+              value={role}
+              onChange={(event) => setRole(event.target.value as AdminEmployee['role'])}
+              className={cn(selectClassName, 'w-full')}
+            >
+              {!roleOptions.includes(role) && (
+                <option value={role} disabled>
+                  {role}
+                </option>
+              )}
+              {roleOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          </FormField>
+        )}
+
+        {type === 'MANAGER' && (
+          <FormField
+            label={isArabic ? 'المدير المباشر' : 'Reporting manager'}
+            htmlFor="change-manager"
+          >
+            <select
+              id="change-manager"
+              value={managerId}
+              onChange={(event) => setManagerId(event.target.value)}
+              className={cn(selectClassName, 'w-full')}
+            >
+              <option value={NO_MANAGER}>{isArabic ? 'بدون مدير' : 'No manager'}</option>
+              {managers
+                .filter((manager) => manager.id !== employee.id)
+                .map((manager) => (
+                  <option key={manager.id} value={manager.id}>
+                    {manager.name}
                   </option>
                 ))}
-              </select>
-              {inputError('branchId')}
-            </div>
-          )}
+            </select>
+          </FormField>
+        )}
 
-          {type === 'PROMOTION' && (
-            <div>
-              <label htmlFor="change-title" className={LABEL_CLASS}>
-                {isArabic ? 'المسمى الوظيفي الجديد' : 'New job title'}
-              </label>
-              <input
-                id="change-title"
-                type="text"
-                value={jobTitle}
-                maxLength={120}
-                onChange={(event) => setJobTitle(event.target.value)}
-                className={FIELD_CLASS}
-              />
-              {inputError('jobTitle')}
-            </div>
-          )}
+        {type === 'REMOTE_ELIGIBILITY' && (
+          <label className="flex items-center gap-2.5 rounded-xl border border-line bg-surface-subtle/40 px-4 py-3 text-xs font-semibold text-ink-primary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={isRemoteAllowed}
+              onChange={(event) => setIsRemoteAllowed(event.target.checked)}
+              className="h-4 w-4 rounded border-line accent-brand-600 dark:accent-brand-400"
+            />
+            <span>{isArabic ? 'السماح بالعمل عن بُعد' : 'Allow remote work'}</span>
+          </label>
+        )}
 
-          {type === 'SALARY' && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <div>
-                <label htmlFor="change-basic" className={LABEL_CLASS}>
-                  {isArabic ? 'الأساسي' : 'Basic (SAR)'}
-                </label>
-                <input
-                  id="change-basic"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={basicSalarySar}
-                  onChange={(event) => setBasicSalarySar(event.target.value)}
-                  className={FIELD_CLASS}
-                />
-              </div>
-              <div>
-                <label htmlFor="change-housing" className={LABEL_CLASS}>
-                  {isArabic ? 'السكن' : 'Housing (SAR)'}
-                </label>
-                <input
-                  id="change-housing"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={housingAllowanceSar}
-                  onChange={(event) => setHousingAllowanceSar(event.target.value)}
-                  className={FIELD_CLASS}
-                />
-              </div>
-              <div>
-                <label htmlFor="change-transport" className={LABEL_CLASS}>
-                  {isArabic ? 'النقل' : 'Transport (SAR)'}
-                </label>
-                <input
-                  id="change-transport"
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={transportAllowanceSar}
-                  onChange={(event) => setTransportAllowanceSar(event.target.value)}
-                  className={FIELD_CLASS}
-                />
-              </div>
-              {inputError('salary')}
-            </div>
-          )}
-
-          {type === 'ROLE' && (
-            <div>
-              <label htmlFor="change-role" className={LABEL_CLASS}>
-                {isArabic ? 'الصلاحية الجديدة' : 'New role'}
-              </label>
-              <select
-                id="change-role"
-                value={role}
-                onChange={(event) => setRole(event.target.value as AdminEmployee['role'])}
-                className={FIELD_CLASS}
-              >
-                {!roleOptions.includes(role) && (
-                  <option value={role} disabled>
-                    {role}
-                  </option>
-                )}
-                {roleOptions.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {type === 'MANAGER' && (
-            <div>
-              <label htmlFor="change-manager" className={LABEL_CLASS}>
-                {isArabic ? 'المدير المباشر' : 'Reporting manager'}
-              </label>
-              <select
-                id="change-manager"
-                value={managerId}
-                onChange={(event) => setManagerId(event.target.value)}
-                className={FIELD_CLASS}
-              >
-                <option value={NO_MANAGER}>{isArabic ? 'بدون مدير' : 'No manager'}</option>
-                {managers
-                  .filter((manager) => manager.id !== employee.id)
-                  .map((manager) => (
-                    <option key={manager.id} value={manager.id}>
-                      {manager.name}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          )}
-
-          {type === 'REMOTE_ELIGIBILITY' && (
-            <label className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xs font-semibold text-slate-700 dark:border-macq-borderDark/60 dark:text-slate-300">
-              <input
-                type="checkbox"
-                checked={isRemoteAllowed}
-                onChange={(event) => setIsRemoteAllowed(event.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 accent-macq-orange"
-              />
-              {isArabic ? 'السماح بالعمل عن بُعد' : 'Allow remote work'}
-            </label>
-          )}
-
-          {submitError && (
-            <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
-              {submitError}
-            </p>
-          )}
-
-          <div className="flex items-center justify-end gap-2 border-t border-slate-200 dark:border-macq-borderDark/60 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={pending}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:border-macq-borderDark/60 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {isArabic ? 'إلغاء' : 'Cancel'}
-            </button>
-            <button
-              type="submit"
-              disabled={pending}
-              className="rounded-xl bg-macq-orange px-4 py-2 text-xs font-bold text-white shadow-md shadow-macq-orange/20 transition-all hover:bg-macq-orange/90 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending
-                ? isArabic
-                  ? 'جارٍ التطبيق…'
-                  : 'Applying…'
-                : isArabic
-                  ? 'تطبيق التغيير'
-                  : 'Apply change'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        {submitError && <StateNotice tone="error">{submitError}</StateNotice>}
+      </form>
+    </DrawerShell>
   );
 };

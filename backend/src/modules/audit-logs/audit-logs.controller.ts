@@ -1,5 +1,9 @@
 import { Controller, Get, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { getRecentHttpLogs } from '../../common/middleware/http-logger.middleware';
@@ -19,8 +23,11 @@ export class AuditLogsController {
     summary:
       'List system & security audit logs (50 per page, capped at 20 pages, fetched on request per page)',
   })
-  async listAuditLogs(@Query() query: AuditLogsQueryDto) {
-    return this.auditLogsService.findPaginated(query);
+  async listAuditLogs(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: AuditLogsQueryDto,
+  ) {
+    return this.auditLogsService.findPaginated(query, user.workspaceId);
   }
 
   @Get('http')
