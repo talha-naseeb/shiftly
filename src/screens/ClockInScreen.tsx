@@ -11,6 +11,7 @@ import { LiveLocationMap } from '../components/LiveLocationMap';
 import { useLocationSecurity } from '../hooks/useLocationSecurity';
 import { TRANSLATIONS } from '../i18n/translations';
 import { OfflineAttendancePunch } from '../services/offlineSyncAndCompliance';
+import { showSuccess } from '../services/toastBus';
 import { TeamsPresenceState } from '../services/microsoftGraph';
 import { MACQUIRES_PALETTE, ThemeColors } from '../theme/colors';
 import { AppLanguage, rtlRow, rtlText, TYPOGRAPHY } from '../theme/typography';
@@ -145,6 +146,15 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
         workMode: workMode === 'remote_pakistan' ? 'REMOTE' : 'OFFICE',
       });
       onToggleClockInOut();
+      showSuccess(
+        isClockedIn
+          ? lang === 'ar'
+            ? 'تم تسجيل الانصراف واحتساب ساعات اليوم.'
+            : 'Checked out — today\'s hours are logged.'
+          : lang === 'ar'
+            ? 'تم تسجيل الحضور.'
+            : 'Clock-in recorded.'
+      );
       onSecurityAuditEvent?.(
         eligibility.isRemote
           ? 'Verified Remote punch — synchronized to the HR API'
