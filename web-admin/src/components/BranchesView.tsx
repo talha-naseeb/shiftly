@@ -19,6 +19,8 @@ import { ModalShell } from './ui/ModalShell';
 import { StateNotice, EmptyState } from './ui/StateNotice';
 import { FormField, inputClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
+import { useToast } from './ui/ToastProvider';
+import { firstBranchError, validateBranchDraft } from '../services/branchForm';
 
 interface BranchesViewProps {
   isArabic: boolean;
@@ -40,11 +42,11 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
   onDelete,
 }) => {
   const formId = useId();
+  const toast = useToast();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBranch, setEditingBranch] = useState<AdminBranch | null>(null);
   const [deletingBranch, setDeletingBranch] = useState<AdminBranch | null>(null);
   const [deletePending, setDeletePending] = useState(false);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [savePending, setSavePending] = useState(false);
 
@@ -84,37 +86,25 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    setValidationError(null);
+
+    const message = firstBranchError(
+      validateBranchDraft({
+        name: formName,
+        nameAr: formNameAr,
+        code: formCode,
+        city: formCity,
+        latitude: formLat,
+        longitude: formLng,
+        radiusMeters: formRadius,
+      }),
+      isArabic,
+    );
+    setValidationError(message);
+    if (message) return;
 
     const lat = parseFloat(formLat);
     const lng = parseFloat(formLng);
-
-    if (isNaN(lat) || lat < -90 || lat > 90) {
-      setValidationError(
-        isArabic
-          ? 'خط العرض غير صحيح. يجب أن يكون بين -90 و 90 درجة.'
-          : 'Invalid latitude. Must be between -90 and 90 degrees.',
-      );
-      return;
-    }
-
-    if (isNaN(lng) || lng < -180 || lng > 180) {
-      setValidationError(
-        isArabic
-          ? 'خط الطول غير صحيح. يجب أن يكون بين -180 و 180 درجة.'
-          : 'Invalid longitude. Must be between -180 and 180 degrees.',
-      );
-      return;
-    }
-
-    if (isNaN(formRadius) || formRadius < 10 || formRadius > 10000) {
-      setValidationError(
-        isArabic
-          ? 'نطاق السياج الجغرافي يجب أن يكون بين 10 و 10,000 متر.'
-          : 'Geofence radius must be between 10 and 10,000 meters.',
-      );
-      return;
-    }
+    const isUpdate = Boolean(editingBranch);
 
     setSavePending(true);
     try {
@@ -132,8 +122,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
         editingBranch?.id,
       );
       setIsModalOpen(false);
+      toast.success(
+        isArabic
+          ? isUpdate
+            ? 'تم تحديث بيانات الفرع.'
+            : 'تم إنشاء الفرع.'
+          : isUpdate
+            ? 'Branch updated.'
+            : 'Branch created.',
+      );
     } catch (err: any) {
-      setValidationError(
+      toast.error(
         err?.message ||
           (isArabic ? 'تعذر حفظ بيانات الفرع.' : 'Unable to save branch.'),
       );
@@ -145,15 +144,17 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
   const handleConfirmDelete = async () => {
     if (!deletingBranch || !onDelete) return;
     setDeletePending(true);
-    setDeleteError(null);
     try {
       await onDelete(deletingBranch.id);
       setDeletingBranch(null);
       if (editingBranch?.id === deletingBranch.id) {
         setIsModalOpen(false);
       }
+      toast.success(
+        isArabic ? 'تم حذف الفرع.' : 'Branch deleted.',
+      );
     } catch (error) {
-      setDeleteError(
+      toast.error(
         error instanceof Error
           ? error.message
           : isArabic
@@ -299,7 +300,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                       className="text-rose-700 hover:text-rose-800 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                       aria-label={isArabic ? `حذف ${b.nameAr}` : `Delete ${b.name}`}
                       onClick={() => {
-                        setDeleteError(null);
                         setDeletingBranch(b);
                       }}
                     >
@@ -352,7 +352,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                   className="text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                   disabled={savePending || deletePending}
                   onClick={() => {
-                    setDeleteError(null);
                     setDeletingBranch(editingBranch);
                   }}
                 >
@@ -379,7 +378,12 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
             </div>
           }
         >
-          <form id={formId} onSubmit={(event) => void handleSave(event)} className="space-y-4">
+          <form
+            id={formId}
+            noValidate
+            onSubmit={(event) => void handleSave(event)}
+            className="space-y-4"
+          >
             {validationError && (
               <StateNotice tone="error">{validationError}</StateNotice>
             )}
@@ -592,10 +596,6 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                     : `Note: ${deletingBranch.activeEmployeesCount} employee(s) are currently assigned to this branch and will be set to Unassigned.`}
                 </span>
               </StateNotice>
-            )}
-
-            {deleteError && (
-              <StateNotice tone="error">{deleteError}</StateNotice>
             )}
           </div>
         </ModalShell>

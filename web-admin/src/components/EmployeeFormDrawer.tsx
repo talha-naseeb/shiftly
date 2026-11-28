@@ -6,9 +6,9 @@ import { createEmployee, updateEmployee } from '../api/employeesApi';
 import { getStoredAdminSession } from '../api/adminSession';
 import { DrawerShell } from './ui/DrawerShell';
 import { Button } from './ui/Button';
-import { StateNotice } from './ui/StateNotice';
 import { FormField, inputClassName, selectClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
+import { useToast } from './ui/ToastProvider';
 
 interface EmployeeFormDrawerProps {
   mode: 'create' | 'edit';
@@ -77,12 +77,12 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
   onSaved,
 }) => {
   const formId = useId();
+  const toast = useToast();
   const [draft, setDraft] = useState<EmployeeDraft>(() => seedDraft(employee));
   const [isRemoteAllowed, setIsRemoteAllowed] = useState(
     employee?.isRemoteAllowed ?? false,
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const isEdit = mode === 'edit';
 
@@ -103,7 +103,6 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
     if (Object.keys(nextErrors).length > 0) return;
 
     setPending(true);
-    setFormError(null);
     try {
       if (isEdit && employee) {
         await updateEmployee(employee.id, {
@@ -115,6 +114,9 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
           isRemoteAllowed,
         });
         await onSaved();
+        toast.success(
+          isArabic ? 'تم تحديث بيانات الموظف.' : 'Employee profile updated.',
+        );
       } else {
         const payload = {
           ...toCreateEmployeePayload(draft),
@@ -123,9 +125,12 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
         const result = await createEmployee(payload);
         const createdName = `${result.employee.firstName} ${result.employee.lastName}`.trim();
         await onSaved(result.temporaryPassword, createdName || undefined);
+        toast.success(
+          isArabic ? 'تم إضافة الموظف.' : 'Employee onboarded.',
+        );
       }
     } catch (error) {
-      setFormError(
+      toast.error(
         error instanceof Error
           ? error.message
           : isArabic
@@ -433,8 +438,6 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
             </p>
           )}
         </div>
-
-        {formError && <StateNotice tone="error">{formError}</StateNotice>}
       </form>
     </DrawerShell>
   );

@@ -4,9 +4,9 @@ import { applyEmploymentChange } from '../api/employeesApi';
 import { getStoredAdminSession } from '../api/adminSession';
 import { DrawerShell } from './ui/DrawerShell';
 import { Button } from './ui/Button';
-import { StateNotice } from './ui/StateNotice';
 import { FormField, inputClassName, selectClassName, textareaClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
+import { useToast } from './ui/ToastProvider';
 
 type ChangeType =
   | 'TRANSFER'
@@ -64,6 +64,7 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
   onApplied,
 }) => {
   const formId = useId();
+  const toast = useToast();
   const storedRole = getStoredAdminSession()?.user.role;
   // A non-SUPER_ADMIN actor must not be able to touch a SUPER_ADMIN target's role: the
   // server only refuses to remove the last active one, so a mid-tier demotion succeeds.
@@ -90,7 +91,6 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
   const [managerId, setManagerId] = useState(employee.managerId ?? NO_MANAGER);
   const [isRemoteAllowed, setIsRemoteAllowed] = useState(employee.isRemoteAllowed ?? false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const today = localToday();
@@ -165,12 +165,14 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
     if (Object.keys(errors).length > 0) return;
 
     setPending(true);
-    setSubmitError(null);
     try {
       await applyEmploymentChange(employee.id, buildPayload());
       await onApplied();
+      toast.success(
+        isArabic ? 'تم تطبيق تغيير التوظيف.' : 'Employment change applied.',
+      );
     } catch (error) {
-      setSubmitError(
+      toast.error(
         error instanceof Error
           ? error.message
           : isArabic
@@ -424,8 +426,6 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
             <span>{isArabic ? 'السماح بالعمل عن بُعد' : 'Allow remote work'}</span>
           </label>
         )}
-
-        {submitError && <StateNotice tone="error">{submitError}</StateNotice>}
       </form>
     </DrawerShell>
   );

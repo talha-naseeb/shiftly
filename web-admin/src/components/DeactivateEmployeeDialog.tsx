@@ -6,6 +6,7 @@ import { ModalShell } from './ui/ModalShell';
 import { Button } from './ui/Button';
 import { StateNotice } from './ui/StateNotice';
 import { FormField, textareaClassName } from './ui/FormControls';
+import { useToast } from './ui/ToastProvider';
 
 interface DeactivateEmployeeDialogProps {
   employee: AdminEmployee;
@@ -24,10 +25,10 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
   onDone,
 }) => {
   const formId = useId();
+  const toast = useToast();
   const isDeactivation = employee.status !== 'INACTIVE';
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const title = isDeactivation
@@ -51,7 +52,6 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
     }
     setReasonError(null);
     setPending(true);
-    setSubmitError(null);
     try {
       if (isDeactivation) {
         await deactivateEmployee(employee.id, trimmed);
@@ -59,8 +59,17 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
         await reactivateEmployee(employee.id, trimmed);
       }
       await onDone();
+      toast.success(
+        isDeactivation
+          ? isArabic
+            ? 'تم إلغاء تنشيط الموظف.'
+            : 'Employee deactivated.'
+          : isArabic
+            ? 'تم إعادة تنشيط الموظف.'
+            : 'Employee reactivated.',
+      );
     } catch (error) {
-      setSubmitError(
+      toast.error(
         error instanceof Error
           ? error.message
           : isArabic
@@ -171,8 +180,6 @@ export const DeactivateEmployeeDialog: React.FC<DeactivateEmployeeDialogProps> =
               }
             />
           </FormField>
-
-          {submitError && <StateNotice tone="error">{submitError}</StateNotice>}
         </form>
       </div>
     </ModalShell>

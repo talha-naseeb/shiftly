@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shiftly — Platform Privacy Architecture Diagram</title>
+<style>
+  :root{
+    --hatch-widget-surface:#ffffff;
+    --hatch-widget-surface-muted:#f4f1ea;
+    --hatch-widget-text:#1c2420;
+    --hatch-widget-muted:#5c665f;
+    --hatch-widget-border:#d8d2c4;
+    --hatch-widget-accent:#0e7a5f;
+  }
+  body{margin:0;background:#faf8f3;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1c2420;}
+  main{max-width:1020px;margin:0 auto;padding:28px 20px 40px;}
+  h1{font-size:22px;margin:0 0 4px;}
+  p.sub{margin:0 0 20px;color:#5c665f;font-size:14px;}
+  .card{background:#fff;border:1px solid #e3ddcd;border-radius:16px;padding:18px;}
+  footer{margin-top:16px;color:#5c665f;font-size:13px;}
+</style>
+</head>
+<body>
+<main>
+  <h1>Shiftly — Platform Privacy Architecture</h1>
+  <p class="sub">Design companion to <em>DESIGN-platform-privacy-architecture.md</em> · 2026-11-29 · Design only — no code changed.</p>
+  <div class="card">
+<svg viewBox="0 0 960 700" style="width:100%;height:auto;display:block;" role="img" aria-label="Shiftly platform privacy architecture diagram">
+  <g font-size="13">
+    <rect x="60" y="10" width="220" height="44" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="170" y="30" text-anchor="middle" fill="var(--hatch-widget-text)" font-weight="600">Platform Admin</text>
+    <text x="170" y="47" text-anchor="middle" fill="var(--hatch-widget-muted)" font-size="11">Talha — Shiftly owner</text>
+    <rect x="370" y="10" width="220" height="44" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="480" y="30" text-anchor="middle" fill="var(--hatch-widget-text)" font-weight="600">Client HR Admin</text>
+    <text x="480" y="47" text-anchor="middle" fill="var(--hatch-widget-muted)" font-size="11">Owns their business data</text>
+    <rect x="680" y="10" width="220" height="44" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="790" y="30" text-anchor="middle" fill="var(--hatch-widget-text)" font-weight="600">Managers + Employees</text>
+    <text x="790" y="47" text-anchor="middle" fill="var(--hatch-widget-muted)" font-size="11">Mobile app + web panel</text>
+  </g>
+  <line x1="170" y1="54" x2="170" y2="86" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+  <line x1="480" y1="54" x2="560" y2="86" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+  <line x1="790" y1="54" x2="790" y2="86" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+
+  <rect x="20" y="90" width="420" height="330" rx="14" fill="var(--hatch-widget-surface-muted)" stroke="var(--hatch-widget-border)"/>
+  <text x="40" y="118" fill="var(--hatch-widget-text)" font-size="15" font-weight="700">PLATFORM PLANE</text>
+  <text x="40" y="136" fill="var(--hatch-widget-muted)" font-size="11">Super Admin Console — businesses only</text>
+  <g font-size="12.5">
+    <rect x="40" y="150" width="380" height="62" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="56" y="172" fill="var(--hatch-widget-text)" font-weight="600">Businesses list</text>
+    <text x="56" y="192" fill="var(--hatch-widget-muted)">name · owner email · plan · seats · status</text>
+    <rect x="40" y="222" width="380" height="62" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="56" y="244" fill="var(--hatch-widget-text)" font-weight="600">Onboarding</text>
+    <text x="56" y="264" fill="var(--hatch-widget-muted)">create business → invite client admin by email</text>
+    <rect x="40" y="294" width="380" height="62" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="56" y="316" fill="var(--hatch-widget-text)" font-weight="600">Platform actions</text>
+    <text x="56" y="336" fill="var(--hatch-widget-muted)">plan · seat cap · suspend / activate · audit log</text>
+  </g>
+  <text x="40" y="392" fill="var(--hatch-widget-text)" font-size="12" font-weight="600">Never queries: employees · salaries · IBAN · IDs · documents</text>
+
+  <rect x="452" y="90" width="56" height="330" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+  <text transform="rotate(-90 480 255)" x="480" y="255" text-anchor="middle" fill="var(--hatch-widget-accent)" font-size="12" font-weight="700">ZERO STANDING ACCESS — NO MEMBERSHIP</text>
+  <line x1="440" y1="440" x2="520" y2="440" stroke="var(--hatch-widget-accent)" stroke-width="2" stroke-dasharray="6 5"/>
+  <text x="480" y="462" text-anchor="middle" fill="var(--hatch-widget-muted)" font-size="11">Break-glass only: client approves → 2h read-only → fully logged</text>
+
+  <rect x="520" y="90" width="420" height="330" rx="14" fill="var(--hatch-widget-surface-muted)" stroke="var(--hatch-widget-border)"/>
+  <text x="540" y="118" fill="var(--hatch-widget-text)" font-size="15" font-weight="700">TENANT PLANE</text>
+  <text x="540" y="136" fill="var(--hatch-widget-muted)" font-size="11">Client web panel + mobile app — one business at a time</text>
+  <g font-size="12.5">
+    <rect x="540" y="150" width="380" height="112" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="556" y="172" fill="var(--hatch-widget-text)" font-weight="600">Business A — MacqHR</text>
+    <text x="556" y="194" fill="var(--hatch-widget-muted)">HR Admin → employees · managers · payroll</text>
+    <text x="556" y="214" fill="var(--hatch-widget-muted)">attendance · leaves · claims · documents</text>
+    <text x="556" y="238" fill="var(--hatch-widget-muted)" font-size="11.5">Only MacqHR members can enter — workspace-scoped APIs</text>
+    <rect x="540" y="272" width="380" height="84" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="556" y="294" fill="var(--hatch-widget-text)" font-weight="600">Business B — Client 2</text>
+    <text x="556" y="316" fill="var(--hatch-widget-muted)">Same structure, fully isolated</text>
+    <text x="556" y="338" fill="var(--hatch-widget-muted)" font-size="11.5">Cross-business ID in URL → 404, no data leaks</text>
+  </g>
+  <text x="540" y="392" fill="var(--hatch-widget-text)" font-size="12" font-weight="600">Fail closed: no workspace context → no data</text>
+
+  <line x1="230" y1="420" x2="230" y2="486" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+  <line x1="730" y1="420" x2="730" y2="486" stroke="var(--hatch-widget-accent)" stroke-width="2"/>
+  <rect x="20" y="490" width="920" height="150" rx="14" fill="var(--hatch-widget-surface-muted)" stroke="var(--hatch-widget-border)"/>
+  <text x="40" y="518" fill="var(--hatch-widget-text)" font-size="15" font-weight="700">DATA LAYER — PostgreSQL</text>
+  <g font-size="12.5">
+    <rect x="40" y="532" width="270" height="88" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-border)"/>
+    <text x="56" y="554" fill="var(--hatch-widget-text)" font-weight="600">Platform metadata</text>
+    <text x="56" y="576" fill="var(--hatch-widget-muted)">business · plan · seats · status</text>
+    <text x="56" y="596" fill="var(--hatch-widget-muted)" font-size="11.5">The only part the platform reads</text>
+    <rect x="330" y="532" width="590" height="88" rx="10" fill="var(--hatch-widget-surface)" stroke="var(--hatch-widget-accent)"/>
+    <text x="346" y="554" fill="var(--hatch-widget-text)" font-weight="600">Tenant data — every row carries workspaceId</text>
+    <text x="346" y="576" fill="var(--hatch-widget-muted)">Field-level encryption, per-business key (DEK wrapped by master KEK):</text>
+    <text x="346" y="596" fill="var(--hatch-widget-muted)">IBAN · iqama · national ID · passport · documents → ciphertext in DB</text>
+    <text x="346" y="614" fill="var(--hatch-widget-muted)" font-size="11.5">Salary: strict access control + audit log of every view / export</text>
+  </g>
+  <text x="480" y="672" text-anchor="middle" fill="var(--hatch-widget-muted)" font-size="12">Onboarding: Platform creates business + invites client admin → client admin builds their own team. The platform admin never becomes a member.</text>
+</svg>
+  </div>
+  <footer>Reading guide: left = what Talha (platform) can see and do · wall in the middle = zero standing access · right = each client's private world · bottom = how the data itself is protected.</footer>
+</main>
+</body>
+</html>
