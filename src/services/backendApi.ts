@@ -88,9 +88,13 @@ export interface ApiAuthSession {
 }
 
 export class BackendApiError extends Error {
-  constructor(message: string) {
+  /** True when the request never reached the server, so the caller may queue the write. */
+  readonly offline: boolean;
+
+  constructor(message: string, options: { offline?: boolean } = {}) {
     super(message);
     this.name = 'BackendApiError';
+    this.offline = options.offline === true;
   }
 }
 
@@ -543,6 +547,7 @@ async function request<T>(
     } catch {
       throw new BackendApiError(
         'Unable to reach the Shiftly server. Check your API address and connection.',
+        { offline: true },
       );
     }
   };
@@ -731,9 +736,9 @@ export async function submitPunchToBackend(
     latitude: number;
     longitude: number;
     accuracyMeters: number;
-    isMockLocation: boolean;
-    isDeviceRooted: boolean;
-    biometricVerified: boolean;
+    isMockLocation?: boolean;
+    isDeviceRooted?: boolean;
+    biometricVerified?: boolean;
     clientTimestamp: string;
     branchId: string;
     wifiBssid?: string;
@@ -741,11 +746,52 @@ export async function submitPunchToBackend(
     workMode?: 'OFFICE' | 'REMOTE';
     clientEventId?: string;
     reasonCode?: string;
+    deviceId?: string;
+    punchSignature?: string;
   },
 ) {
   return request('/attendance/punch', {
     method: 'POST',
     body: JSON.stringify(payload),
+  }, token);
+}
+
+export interface EnrolledAttendanceDevice {
+  deviceId: string;
+  secret: string;
+  enrolledAt: string;
+}
+
+/** Returns the signing secret once; the backend keeps only a hash and an encrypted copy. */
+export async function registerAttendanceDevice(
+  token: string,
+  platform: 'IOS' | 'ANDROID' | 'WEB',
+  deviceId?: string,
+): Promise<EnrolledAttendanceDevice> {
+  return request('/attendance/devices/register', {
+    method: 'POST',
+    body: JSON.stringify({ platform, deviceId }),
+  }, token);
+}
+
+export interface OfflinePunchSyncResult {
+  accepted: number;
+  rejected: number;
+  results: Array<{
+    queueId: string;
+    status: 'ACCEPTED' | 'REJECTED';
+    reason?: string;
+    recordId?: string;
+  }>;
+}
+
+export async function syncOfflinePunches(
+  token: string,
+  punches: Record<string, unknown>[],
+): Promise<OfflinePunchSyncResult> {
+  return request('/attendance/offline-sync', {
+    method: 'POST',
+    body: JSON.stringify({ punches }),
   }, token);
 }
 

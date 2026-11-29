@@ -1627,7 +1627,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     >
                       {isRTL
                         ? `طابور البصمات دون اتصال (${offlinePunches.length})`
-                        : `Offline Signed Punch Queue (${offlinePunches.length})`}
+                        : `Offline Punch Queue (${offlinePunches.length})`}
                     </Text>
                     {offlinePunches.length > 0 && onSyncOfflinePunches && (
                       <TouchableOpacity
@@ -1654,8 +1654,8 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     ]}
                   >
                     {isRTL
-                      ? 'تساعد البصمات المحلية على اكتشاف التغييرات العرضية فقط ولا تمنع التلاعب. مزامنة الخادم معطلة حاليًا حتى دعم التوقيع الآمن للأجهزة.'
-                      : 'Offline punch checksums only detect accidental local changes; they do not prevent tampering. Server sync is currently disabled until secure device signing is supported.'}
+                      ? 'يُختم كل بصمة محلية بمفتاح هذا الجهاز قبل حفظها، ولا يمكن تعديل الوقت أو الإحداثيات بعد ذلك. تُرسل إلى الخادم عند توفر الاتصال وتُعلَّم للمراجعة إذا تعذّر التحقق من الجهاز.'
+                      : 'Each offline punch is sealed with this device\'s enrolled key before it is stored, so its time and coordinates cannot be edited afterwards. It syncs when a connection returns and is flagged for HR review if the device cannot be verified.'}
                   </Text>
                   {offlinePunches.map((p) => (
                     <View
@@ -1674,11 +1674,17 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                           txt,
                         ]}
                       >
-                        {p.action} • {p.signatureHash}
+                        {p.action} •{' '}
+                        {p.signatureHash
+                          ? `${p.signatureHash.slice(0, 12)}…`
+                          : isRTL
+                            ? 'غير موقّع'
+                            : 'unsigned'}
                       </Text>
                       <Text style={[styles.dirContact, { color: colors.textSecondary }]}>
-                        GPS: {p.latitude.toFixed(4)}, {p.longitude.toFixed(4)} •{' '}
-                        {p.synced ? 'Synced ✓' : 'Queued (Offline)'}
+                        {new Date(p.clientTimestampIso).toLocaleString('en-GB')} • GPS:{' '}
+                        {p.latitude.toFixed(4)}, {p.longitude.toFixed(4)} •{' '}
+                        {p.synced ? 'Synced ✓' : isRTL ? 'بانتظار المزامنة' : 'Awaiting sync'}
                       </Text>
                     </View>
                   ))}

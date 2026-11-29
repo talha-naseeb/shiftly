@@ -1,3 +1,4 @@
+import { createHash, createHmac } from 'crypto';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import {
@@ -16,8 +17,15 @@ import {
 import {
   calculateSaudiGosiBreakdown,
   createSignedOfflinePunch,
+  queueUnsignedOfflinePunch,
+  toOfflineSyncItem,
   verifyPunchSignature,
 } from '../services/offlineSyncAndCompliance';
+import {
+  canonicalizePunchPayload,
+  hmacSha256Hex,
+  Sha256,
+} from '../services/punchSignature';
 import { buildSmoothBezierCradleGeometry } from '../services/bottomNavGeometry';
 import { getMacqLogoSpec, getShiftlyLogoSpec } from '../services/logoSpec';
 import {
@@ -112,6 +120,18 @@ function assertTrue(condition: boolean, message?: string): void {
   if (!condition) {
     throw new Error(message || 'Expected condition to be true, received false');
   }
+}
+
+interface AsyncCase {
+  name: string;
+  run: () => Promise<void>;
+}
+
+const asyncCases: AsyncCase[] = [];
+
+/** Cases that await the injected-SHA256 punch signer; flushed before the summary. */
+function itCaseAsync(name: string, run: () => Promise<void>): void {
+  asyncCases.push({ name, run });
 }
 
 function describeSuite(suiteName: string, fn: () => void): void {
@@ -469,33 +489,140 @@ describeSuite(
 describeSuite(
   'Sprint 4 & 5: Offline Anti-Tamper Queue & Saudi Labor Law GOSI / Mudad WPS',
   () => {
-    itCase(
-      'TC-4.1: Signs offline attendance punches and detects any coordinate or timestamp tampering (Rule 4.3)',
-      () => {
-        const punch = createSignedOfflinePunch({
-          employeeId: 'EMP-1042',
-          action: 'CLOCK_IN',
-          latitude: 24.7136,
-          longitude: 46.6753,
-          accuracyMeters: 9.2,
-          wifiBssid: 'A4:83:E7:2F:91:C0',
-          timestampIso: '2026-10-17T08:00:00.000Z',
-        });
+    const deviceSecret = 'k'.repeat(64);
+    const sha256: Sha256 = async (bytes) =>
+      new Uint8Array(createHash('sha256').update(bytes).digest());
 
-        assertEqual(verifyPunchSignature(punch), true);
-
-        // Tamper with coordinates in local storage
-        const tamperedCoords = { ...punch, latitude: 25.0 };
-        assertEqual(verifyPunchSignature(tamperedCoords), false);
-
-        // Tamper with timestamp in local storage
-        const tamperedTime = {
-          ...punch,
-          clientTimestampIso: '2026-10-17T07:45:00.000Z',
-        };
-        assertEqual(verifyPunchSignature(tamperedTime), false);
+    itCaseAsync(
+      'TC-4.0: HMAC-SHA256 over an injected SHA-256 matches Node\'s createHmac (Rule 4.3)',
+      async () => {
+        const message = 'branchId=b-1&deviceId=dev-1&userId=u-1';
+        assertEqual(
+          await hmacSha256Hex(deviceSecret, message, sha256),
+          createHmac('sha256', deviceSecret).update(message).digest('hex')
+        );
       }
     );
+
+    itCase(
+      'TC-4.1: Canonicalizes a punch payload in the exact byte format the backend signs (Rule 4.3)',
+      () => {
+        assertEqual(
+          canonicalizePunchPayload({
+            userId: 'u-1',
+            deviceId: 'dev-1',
+            type: 'CHECK_IN',
+            clientTimestamp: '2026-10-17T08:00:00.000Z',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'b-1',
+            clientEventId: 'e-1',
+          }),
+          'accuracyMeters=9.2&branchId=b-1&clientEventId=e-1&clientTimestamp=2026-10-17T08:00:00.000Z&deviceId=dev-1&latitude=24.7136&longitude=46.6753&type=CHECK_IN&userId=u-1'
+        );
+
+        // Optional fields the backend omits must be omitted here too.
+        assertTrue(
+          !canonicalizePunchPayload({
+            userId: 'u-1',
+            deviceId: 'dev-1',
+            type: 'CHECK_IN',
+            clientTimestamp: '2026-10-17T08:00:00.000Z',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'b-1',
+          }).includes('clientEventId'),
+          'undefined clientEventId leaked into the canonical payload'
+        );
+
+        const backendSigner = readFileSync(
+          resolve(
+            __dirname,
+            '..',
+            '..',
+            'backend/src/modules/attendance/device-attestation.service.ts'
+          ),
+          'utf8'
+        );
+        assertTrue(
+          /Object\.keys\(payload\)\s*\.sort\(\)[\s\S]*filter\([\s\S]*join\('&'\)/.test(
+            backendSigner
+          ),
+          'Backend canonicalizer no longer sorts keys and joins with & — the device signature will not verify'
+        );
+      }
+    );
+
+    itCaseAsync(
+      'TC-4.2: Signs offline attendance punches and detects any coordinate or timestamp tampering (Rule 4.3)',
+      async () => {
+        const punch = await createSignedOfflinePunch(
+          {
+            employeeId: 'EMP-1042',
+            action: 'CHECK_IN',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'branch-riyadh-hq',
+            deviceId: 'dev_abc123',
+            clientEventId: 'event-1',
+            secret: deviceSecret,
+            timestampIso: '2026-10-17T08:00:00.000Z',
+          },
+          sha256
+        );
+
+        assertEqual(punch.signatureHash.length, 64);
+        assertEqual(await verifyPunchSignature(punch, deviceSecret, sha256), true);
+
+        // Tamper with coordinates in local storage
+        assertEqual(
+          await verifyPunchSignature({ ...punch, latitude: 25.0 }, deviceSecret, sha256),
+          false
+        );
+
+        // Tamper with timestamp in local storage
+        assertEqual(
+          await verifyPunchSignature(
+            { ...punch, clientTimestampIso: '2026-10-17T07:45:00.000Z' },
+            deviceSecret,
+            sha256
+          ),
+          false
+        );
+
+        // A punch sealed by another device key must not verify.
+        assertEqual(await verifyPunchSignature(punch, 'w'.repeat(64), sha256), false);
+      }
+    );
+
+    itCase('TC-4.3: Maps a queued punch onto the /attendance/offline-sync item shape (Rule 4.3)', () => {
+      const unsigned = queueUnsignedOfflinePunch({
+        employeeId: 'EMP-1042',
+        action: 'CHECK_OUT',
+        clientEventId: 'event-2',
+        latitude: 24.7136,
+        longitude: 46.6753,
+        accuracyMeters: 9.2,
+        branchId: 'branch-riyadh-hq',
+        timestampIso: '2026-10-17T17:00:00.000Z',
+      });
+
+      assertEqual(unsigned.signatureHash, '');
+      assertEqual(unsigned.id, 'event-2');
+      assertEqual(unsigned.clientTimestampIso, '2026-10-17T17:00:00.000Z');
+
+      const item = toOfflineSyncItem(unsigned) as Record<string, unknown>;
+      assertEqual(item.queueId, 'event-2');
+      assertEqual(item.type, 'CHECK_OUT');
+      assertEqual(item.clientTimestamp, '2026-10-17T17:00:00.000Z');
+      assertEqual(item.punchSignature, '');
+      assertEqual(item.deviceId, '');
+      assertEqual(item.clientEventId, 'event-2');
+      assertEqual(Object.keys(item).length, 10);
+    });
 
     itCase(
       'TC-5.1: Computes Saudi GOSI (9.75% Employee / 11.75% Employer) and Mudad WPS IBAN compliance (Rule 5.2)',
@@ -1714,12 +1841,29 @@ describeSuite('EAS build profiles', () => {
   });
 });
 
-console.log(
-  `\n==================================================\nTEST SUMMARY: ${passedCount} passed, ${failedCount} failed (${
-    passedCount + failedCount
-  } total)\n==================================================`
-);
-
-if (failedCount > 0) {
-  throw new Error(`${failedCount} test case(s) failed.`);
+async function flushAsyncCases(): Promise<void> {
+  for (const testCase of asyncCases) {
+    try {
+      await testCase.run();
+      passedCount++;
+      console.log(`  ✓ PASS: ${testCase.name}`);
+    } catch (err) {
+      failedCount++;
+      console.error(`  ✗ FAIL: ${testCase.name}`);
+      console.error(`    Reason: ${(err as Error).message}`);
+    }
+  }
 }
+
+void flushAsyncCases().then(() => {
+  console.log(
+    `\n==================================================\nTEST SUMMARY: ${passedCount} passed, ${failedCount} failed (${
+      passedCount + failedCount
+    } total)\n==================================================`
+  );
+
+  if (failedCount > 0) {
+    console.error(`${failedCount} test case(s) failed.`);
+    process.exitCode = 1;
+  }
+});

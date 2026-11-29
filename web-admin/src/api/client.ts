@@ -248,6 +248,9 @@ interface RawAttendance {
   isDeviceRooted: boolean;
   biometricVerified: boolean;
   wasOfflineSynced: boolean;
+  attestationStatus?: string | null;
+  attestationReason?: string | null;
+  attestationProvider?: string | null;
   user: { employeeId: string; firstName: string; lastName: string; jobTitle: string };
   branch: { name: string } | null;
 }
@@ -374,7 +377,21 @@ function mapAttendance(record: RawAttendance): LivePunchLog {
     isDeviceRooted: record.isDeviceRooted,
     biometricVerified: record.biometricVerified,
     wasOfflineSynced: record.wasOfflineSynced,
+    attestationStatus: normalizeAttestationStatus(record.attestationStatus),
+    attestationReason: record.attestationReason ?? null,
+    attestationProvider: record.attestationProvider ?? null,
   };
+}
+
+const ATTESTATION_STATUSES = ['VERIFIED', 'UNATTESTED', 'FAILED', 'REPLAYED'] as const;
+
+/** An absent status means the record predates device signing, so it is unattested. */
+export function normalizeAttestationStatus(
+  value: string | null | undefined,
+): LivePunchLog['attestationStatus'] {
+  return (ATTESTATION_STATUSES as readonly string[]).includes(value ?? '')
+    ? (value as LivePunchLog['attestationStatus'])
+    : 'UNATTESTED';
 }
 
 export async function fetchAdminEmployees(): Promise<AdminEmployee[]> {

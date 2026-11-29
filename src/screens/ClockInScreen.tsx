@@ -10,7 +10,6 @@ import { Feather } from '@expo/vector-icons';
 import { LiveLocationMap } from '../components/LiveLocationMap';
 import { useLocationSecurity } from '../hooks/useLocationSecurity';
 import { TRANSLATIONS } from '../i18n/translations';
-import { OfflineAttendancePunch } from '../services/offlineSyncAndCompliance';
 import { showSuccess } from '../services/toastBus';
 import { TeamsPresenceState } from '../services/microsoftGraph';
 import { MACQUIRES_PALETTE, ThemeColors } from '../theme/colors';
@@ -19,6 +18,15 @@ import {
   evaluateClockEligibility,
   WorkLocationMode,
 } from '../services/clockInService';
+
+/** Live GPS + honest device signals attached to a break punch. */
+export interface BreakPunchCoords {
+  latitude: number;
+  longitude: number;
+  accuracyMeters: number;
+  isMockLocation: boolean;
+  biometricVerified: boolean;
+}
 
 interface ClockInScreenProps {
   colors: ThemeColors;
@@ -43,12 +51,11 @@ interface ClockInScreenProps {
     isDeviceRooted: boolean;
     biometricVerified: boolean;
     workMode: 'OFFICE' | 'REMOTE';
-  }) => Promise<void>;
-  onToggleBreak: () => void;
+  }) => Promise<'SYNCED' | 'QUEUED'>;
+  onToggleBreak: (coords: BreakPunchCoords) => void;
   onOpenAttendanceHistory: () => void;
   onBackToDashboard: () => void;
   onSecurityAuditEvent?: (message: string, blocked: boolean) => void;
-  onQueueOfflinePunch?: (punch: OfflineAttendancePunch) => void;
 }
 
 export const ClockInScreen: React.FC<ClockInScreenProps> = ({
@@ -86,6 +93,14 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
     liveAddressLabel,
     refreshLiveLocation,
   } = useLocationSecurity();
+
+  const breakCoords: BreakPunchCoords = {
+    latitude: telemetry.latitude,
+    longitude: telemetry.longitude,
+    accuracyMeters: telemetry.accuracy ?? Number.POSITIVE_INFINITY,
+    isMockLocation: Boolean(telemetry.mocked),
+    biometricVerified: Boolean(telemetry.biometricVerified),
+  };
 
   const isRTL = lang === 'ar';
   const t = TRANSLATIONS[lang] ?? TRANSLATIONS.en;
@@ -135,7 +150,7 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
 
     setSecurityBannerMsg(null);
     try {
-      await onSubmitAttendancePunch?.({
+      const result = await onSubmitAttendancePunch?.({
         type: isClockedIn ? 'CHECK_OUT' : 'CHECK_IN',
         latitude: telemetry.latitude,
         longitude: telemetry.longitude,
@@ -147,13 +162,17 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
       });
       onToggleClockInOut();
       showSuccess(
-        isClockedIn
+        result === 'QUEUED'
           ? lang === 'ar'
-            ? 'تم تسجيل الانصراف واحتساب ساعات اليوم.'
-            : 'Checked out — today\'s hours are logged.'
-          : lang === 'ar'
-            ? 'تم تسجيل الحضور.'
-            : 'Clock-in recorded.'
+            ? 'لا يوجد اتصال — تم حفظ البصمة على الجهاز للمزامنة لاحقاً.'
+            : 'No connection — punch saved on this device for sync.'
+          : isClockedIn
+            ? lang === 'ar'
+              ? 'تم تسجيل الانصراف واحتساب ساعات اليوم.'
+              : 'Checked out — today\'s hours are logged.'
+            : lang === 'ar'
+              ? 'تم تسجيل الحضور.'
+              : 'Clock-in recorded.'
       );
       onSecurityAuditEvent?.(
         eligibility.isRemote
@@ -573,7 +592,7 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
                 borderWidth: isOnBreak ? 2 : 1,
               },
             ]}
-            onPress={onToggleBreak}
+            onPress={() => onToggleBreak(breakCoords)}
             activeOpacity={0.8}
           >
             <Text
@@ -606,7 +625,7 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
                 borderColor: colors.border,
               },
             ]}
-            onPress={onToggleBreak}
+            onPress={() => onToggleBreak(breakCoords)}
             activeOpacity={0.8}
           >
             <Text
@@ -666,7 +685,7 @@ export const ClockInScreen: React.FC<ClockInScreenProps> = ({
               styles.secondaryBtn,
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
-            onPress={onToggleBreak}
+            onPress={() => onToggleBreak(breakCoords)}
           >
             <Text
               style={[styles.secondaryBtnText, { color: colors.textPrimary }]}

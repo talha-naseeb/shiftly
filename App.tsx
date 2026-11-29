@@ -60,7 +60,19 @@ import {
   markAllNotificationsAsRead,
   submitLeaveToBackend,
   submitPunchToBackend,
+  syncOfflinePunches,
+  BackendApiError,
 } from './src/services/backendApi';
+import {
+  attestatePunchBody,
+  newClientEventId,
+  sealOfflinePunch,
+  verifySealedPunch,
+} from './src/services/deviceKey';
+import {
+  loadOfflinePunchQueue,
+  saveOfflinePunchQueue,
+} from './src/services/offlinePunchStorage';
 import { UserRole } from './src/services/dashboardOptimizationService';
 import {
   buildTeamsApprovalAdaptiveCard,
@@ -72,7 +84,7 @@ import {
 } from './src/services/microsoftGraph';
 import {
   OfflineAttendancePunch,
-  verifyPunchSignature,
+  toOfflineSyncItem,
 } from './src/services/offlineSyncAndCompliance';
 import {
   deriveAvatarInitials,
@@ -107,6 +119,10 @@ function formatDateForNotification(value: string): string {
 function toLocalIsoDate(year: number, monthIndex: number, day: number): string {
   return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
+
+/** Which enrolment platform label this build reports to the backend. */
+const DEVICE_PLATFORM: 'IOS' | 'ANDROID' | 'WEB' =
+  Platform.OS === 'web' ? 'WEB' : Platform.OS === 'android' ? 'ANDROID' : 'IOS';
 
 function MacqHRApp() {
   const [darkMode, setDarkMode] = useState(false);
@@ -279,6 +295,25 @@ function MacqHRApp() {
     OfflineAttendancePunch[]
   >([]);
 
+  // Restore the queue written during a previous outage, then keep it in sync with
+  // state. Entries are re-checked by the server on sync rather than dropped here.
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    void loadOfflinePunchQueue(employeeProfile.id).then((stored) => {
+      if (cancelled || stored.length === 0) return;
+      setOfflinePunches((prev) => (prev.length ? prev : stored));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, employeeProfile.id]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    void saveOfflinePunchQueue(employeeProfile.id, offlinePunches);
+  }, [authToken, employeeProfile.id, offlinePunches]);
+
   const teamsPresence = resolveTeamsPresenceFromAttendance({
     isClockedIn,
     isOnBreak,
@@ -378,16 +413,59 @@ function MacqHRApp() {
   }) => {
     if (!authToken) throw new Error('Your session has expired. Please sign in again.');
     if (!assignedBranchId) throw new Error('No attendance branch is assigned to this account.');
-    await submitPunchToBackend(authToken, {
-      ...punch,
-      clientTimestamp: new Date().toISOString(),
-      branchId: assignedBranchId,
-      workMode: punch.workMode,
-    });
-    await refreshMobileApiData(authToken, userRole);
+
+    const clientTimestamp = new Date().toISOString();
+    const proof = await attestatePunchBody(
+      authToken,
+      employeeProfile.id,
+      DEVICE_PLATFORM,
+      {
+        type: punch.type,
+        clientTimestamp,
+        latitude: punch.latitude,
+        longitude: punch.longitude,
+        accuracyMeters: punch.accuracyMeters,
+        branchId: assignedBranchId,
+        clientEventId: newClientEventId(),
+      },
+    );
+
+    try {
+      await submitPunchToBackend(authToken, {
+        ...punch,
+        clientTimestamp,
+        branchId: assignedBranchId,
+        workMode: punch.workMode,
+        deviceId: proof.deviceId,
+        punchSignature: proof.punchSignature,
+      });
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      if (error instanceof BackendApiError && error.offline) {
+        const queued = await queueOfflinePunch(
+          await sealOfflinePunch(authToken, employeeProfile.id, DEVICE_PLATFORM, {
+            action: punch.type,
+            latitude: punch.latitude,
+            longitude: punch.longitude,
+            accuracyMeters: punch.accuracyMeters,
+            branchId: assignedBranchId,
+            timestampIso: clientTimestamp,
+          }),
+        );
+        if (queued) return 'QUEUED';
+      }
+      throw error;
+    }
+    return 'SYNCED';
   };
 
-  const handleToggleBreak = async () => {
+  const handleToggleBreak = async (coords: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters: number;
+    isMockLocation: boolean;
+    biometricVerified: boolean;
+  }) => {
     const nextType = !isOnBreak ? 'BREAK_START' : 'BREAK_END';
     const nowStr = formatNowTime();
     if (!isOnBreak) {
@@ -397,23 +475,56 @@ function MacqHRApp() {
       setIsOnBreak(false);
       setBreakOutTime(nowStr);
     }
-    if (authToken && assignedBranchId) {
-      try {
-        await submitPunchToBackend(authToken, {
+    if (!authToken || !assignedBranchId) return;
+
+    const clientTimestamp = new Date().toISOString();
+    try {
+      const proof = await attestatePunchBody(
+        authToken,
+        employeeProfile.id,
+        DEVICE_PLATFORM,
+        {
           type: nextType,
-          latitude: 24.7136,
-          longitude: 46.6753,
-          accuracyMeters: 10,
-          isMockLocation: false,
-          isDeviceRooted: false,
-          biometricVerified: true,
-          clientTimestamp: new Date().toISOString(),
+          clientTimestamp,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracyMeters,
           branchId: assignedBranchId,
-          workMode: 'OFFICE',
-        });
-      } catch {
-        // Fallback gracefully
+          clientEventId: newClientEventId(),
+        },
+      );
+      await submitPunchToBackend(authToken, {
+        type: nextType,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracyMeters: coords.accuracyMeters,
+        isMockLocation: coords.isMockLocation,
+        isDeviceRooted: false,
+        biometricVerified: coords.biometricVerified,
+        clientTimestamp,
+        branchId: assignedBranchId,
+        workMode: 'OFFICE',
+        deviceId: proof.deviceId,
+        punchSignature: proof.punchSignature,
+      });
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      if (error instanceof BackendApiError && error.offline) {
+        await queueOfflinePunch(
+          await sealOfflinePunch(authToken, employeeProfile.id, DEVICE_PLATFORM, {
+            action: nextType,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracyMeters: coords.accuracyMeters,
+            branchId: assignedBranchId,
+            timestampIso: clientTimestamp,
+          }),
+        );
+        return;
       }
+      showError(
+        error instanceof Error ? error.message : 'Unable to save this break punch.',
+      );
     }
   };
 
@@ -704,16 +815,63 @@ function MacqHRApp() {
     }
   };
 
-  const handleQueueOfflinePunch = (punch: OfflineAttendancePunch) => {
-    if (verifyPunchSignature(punch)) {
-      setOfflinePunches((prev) => [punch, ...prev]);
-    }
+  const queueOfflinePunch = async (punch: OfflineAttendancePunch) => {
+    const sealed = !punch.signatureHash || (await verifySealedPunch(employeeProfile.id, punch));
+    if (!sealed) return false;
+    setOfflinePunches((prev) => [punch, ...prev]);
+    return true;
   };
 
-  const handleSyncOfflinePunches = () => {
-    setOfflinePunches((prev) =>
-      prev.map((p) => (verifyPunchSignature(p) ? { ...p, synced: true } : p))
-    );
+  const handleSyncOfflinePunches = async () => {
+    if (!authToken) {
+      showError('Your session has expired. Please sign in again.');
+      return;
+    }
+    const pending = offlinePunches.filter((p) => !p.synced);
+    if (pending.length === 0) return;
+
+    try {
+      const result = await syncOfflinePunches(
+        authToken,
+        pending.map(toOfflineSyncItem),
+      );
+      const accepted = new Set(
+        result.results.filter((r) => r.status === 'ACCEPTED').map((r) => r.queueId),
+      );
+      const reasons = new Map(
+        result.results
+          .filter((r) => r.status === 'REJECTED')
+          .map((r) => [r.queueId, r.reason]),
+      );
+      setOfflinePunches((prev) =>
+        prev
+          .filter((p) => !accepted.has(p.id))
+          .map((p) => ({ ...p, synced: false }))
+      );
+      const rejected = result.rejected;
+      if (rejected === 0) {
+        showSuccess(
+          lang === 'ar'
+            ? `تمت مزامنة ${result.accepted} بصمة.`
+            : `${result.accepted} offline punch${result.accepted === 1 ? '' : 'es'} synced.`,
+        );
+      } else {
+        const firstReason =
+          pending
+            .map((p) => reasons.get(p.id))
+            .find((reason): reason is string => Boolean(reason)) || 'Rejected by the server.';
+        showError(
+          lang === 'ar'
+            ? `تمت مزامنة ${result.accepted} ورفض ${rejected}. ${firstReason}`
+            : `${result.accepted} synced, ${rejected} rejected. ${firstReason}`,
+        );
+      }
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      showError(
+        error instanceof Error ? error.message : 'Unable to sync offline punches.',
+      );
+    }
   };
 
   const handleToggleMicrosoftSso = () => {
@@ -976,7 +1134,6 @@ function MacqHRApp() {
                 onOpenAttendanceHistory={() => setActiveScreen('attendance')}
                 onBackToDashboard={() => setActiveBottomTab('dashboard')}
                 onSecurityAuditEvent={handleSecurityAuditEvent}
-                onQueueOfflinePunch={handleQueueOfflinePunch}
               />
             ) : (
               <DashboardScreen

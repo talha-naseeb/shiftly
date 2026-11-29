@@ -121,19 +121,17 @@ export function useLocationSecurity(): UseLocationSecurityResult {
   const [assignedHomeOrLiveBranch, setAssignedHomeOrLiveBranch] =
     useState<OfficeGeofenceBranch | null>(null);
 
+  // Only coordinates the OS actually reports are asserted. Wi-Fi, BLE, root and
+  // biometric claims are omitted rather than hardcoded, so the server treats them
+  // as unknown signals instead of inheriting a fabricated pass.
   const [telemetry, setTelemetry] = useState<RawLocationTelemetry>({
-    latitude: 31.5204,
-    longitude: 74.3587,
-    accuracy: 10,
-    altitude: 217,
-    speed: 0,
+    latitude: DEFAULT_HQ.latitude,
+    longitude: DEFAULT_HQ.longitude,
+    accuracy: null,
+    altitude: null,
+    speed: null,
     mocked: false,
     timestamp: Date.now(),
-    wifiSsid: DEFAULT_HQ.allowedWifiSsid,
-    wifiBssid: DEFAULT_HQ.allowedWifiBssids[0],
-    bleBeaconDetected: true,
-    isJailbrokenOrRooted: false,
-    biometricVerified: true,
   });
 
   const updateWithExactHardwareCoords = useCallback(
@@ -146,20 +144,14 @@ export function useLocationSecurity(): UseLocationSecurityResult {
       mocked?: boolean;
       timestamp?: number;
     }) => {
-      const normalizedAccuracy = Math.min(coords.accuracy ?? 10, 24);
       setTelemetry({
         latitude: coords.latitude,
         longitude: coords.longitude,
-        accuracy: normalizedAccuracy,
+        accuracy: coords.accuracy,
         altitude: coords.altitude,
         speed: coords.speed,
         mocked: Boolean(coords.mocked),
         timestamp: Date.now(),
-        wifiSsid: DEFAULT_HQ.allowedWifiSsid,
-        wifiBssid: DEFAULT_HQ.allowedWifiBssids[0],
-        bleBeaconDetected: true,
-        isJailbrokenOrRooted: false,
-        biometricVerified: true,
       });
 
       // Lock the employee's Assigned Home / Remote Geofence (150m allowed distance)
@@ -257,7 +249,9 @@ export function useLocationSecurity(): UseLocationSecurityResult {
             await updateWithExactHardwareCoords({
               latitude: data.latitude,
               longitude: data.longitude,
-              accuracy: 15,
+              // IP geolocation is city-level; reporting a GPS-grade radius here
+              // would let a browser clock in without a hardware fix.
+              accuracy: null,
               altitude: null,
               speed: 0,
               mocked: false,

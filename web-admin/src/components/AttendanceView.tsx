@@ -214,6 +214,32 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
     );
   };
 
+  const ATTESTATION_PRESENTATION: Record<
+    NonNullable<LivePunchLog['attestationStatus']>,
+    { tone: 'success' | 'neutral' | 'danger' | 'warning'; label: string; labelAr: string }
+  > = {
+    VERIFIED: { tone: 'success', label: 'DEVICE SIGNED', labelAr: 'موقعة بجهاز' },
+    UNATTESTED: { tone: 'neutral', label: 'UNATTESTED', labelAr: 'غير موثقة' },
+    FAILED: { tone: 'danger', label: 'BAD SIGNATURE', labelAr: 'توقيع غير صالح' },
+    REPLAYED: { tone: 'warning', label: 'REPLAYED', labelAr: 'بصمة مكررة' },
+  };
+
+  const renderAttestationBadge = (log: LivePunchLog) => {
+    const status = log.attestationStatus;
+    if (!status) return null;
+    const presentation = ATTESTATION_PRESENTATION[status];
+    return (
+      <Badge
+        tone={presentation.tone}
+        className="gap-1"
+        title={log.attestationReason ?? presentation.label}
+      >
+        <Fingerprint size={12} aria-hidden="true" />
+        <span>{isArabic ? presentation.labelAr : presentation.label}</span>
+      </Badge>
+    );
+  };
+
   // Dynamic audit derivations for selectedPunch
   const matchedBranch = selectedPunch
     ? branches.find(
@@ -515,7 +541,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                             {log.employeeId} · {log.jobTitle}
                           </span>
                         </div>
-                        {renderPunchStatusBadge(log)}
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {renderPunchStatusBadge(log)}
+                          {renderAttestationBadge(log)}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 text-xs text-ink-secondary pt-2 border-t border-line">
@@ -595,7 +624,10 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                             ±{log.accuracyMeters.toFixed(1)}m
                           </td>
                           <td className="py-3 px-3">
-                            {renderPunchStatusBadge(log)}
+                            <div className="flex flex-col items-start gap-1">
+                              {renderPunchStatusBadge(log)}
+                              {renderAttestationBadge(log)}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -992,6 +1024,29 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
                 </Badge>
               )}
             </div>
+
+            {/* Layer 7: Device Attestation (Phase B) */}
+            {selectedPunch.attestationStatus && (
+              <div className="p-3 rounded-xl bg-surface-subtle/60 border border-line flex items-center justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <Cpu size={16} className="text-ink-muted shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-semibold text-ink-primary block truncate">
+                      {isArabic
+                        ? 'الطبقة 7: تصديق الجهاز (مفتاح HMAC)'
+                        : 'Layer 7: Device Attestation (HMAC device key)'}
+                    </span>
+                    <span className="text-xs text-ink-secondary block">
+                      {selectedPunch.attestationReason ||
+                        (isArabic
+                          ? 'الخادم أعاد حساب توقيع البصمة بمفتاح هذا الجهاز'
+                          : 'Server recomputed the punch signature with the enrolled device key')}
+                    </span>
+                  </div>
+                </div>
+                {renderAttestationBadge(selectedPunch)}
+              </div>
+            )}
           </div>
         </ModalShell>
       )}

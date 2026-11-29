@@ -78,6 +78,10 @@ export interface LivePunchLog {
   isDeviceRooted: boolean;
   biometricVerified: boolean;
   wasOfflineSynced: boolean;
+  /** Phase B: whether an enrolled device key signed this punch. */
+  attestationStatus?: 'VERIFIED' | 'UNATTESTED' | 'FAILED' | 'REPLAYED';
+  attestationReason?: string | null;
+  attestationProvider?: string | null;
 }
 
 export const INITIAL_ATTENDANCE_STREAM: LivePunchLog[] = [
