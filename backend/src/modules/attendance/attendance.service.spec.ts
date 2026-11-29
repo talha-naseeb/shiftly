@@ -1,4 +1,9 @@
-import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { AttendanceService } from './attendance.service';
 import { PunchType } from './dto/attendance.dto';
 import { RemoteRequestDecision } from './dto/remote-request.dto';
@@ -13,7 +18,10 @@ describe('AttendanceService', () => {
     geofenceRadiusMeters: 150,
   };
 
-  function createService(overrides: Record<string, unknown> = {}) {
+  function createService(
+    overrides: Record<string, unknown> = {},
+    attestationOverrides: Record<string, unknown> = {},
+  ) {
     const defaultDay = {
       id: 'day-1',
       userId: 'user-1',
@@ -84,10 +92,21 @@ describe('AttendanceService', () => {
       get: jest.fn((key: string) => {
         if (key === 'security.maxAllowedGpsAccuracyMeters') return 50;
         if (key === 'security.maxAllowedNtpDriftMinutes') return 5;
+        if (key === 'attestation.signatureWindowSeconds') return 300;
+        if (key === 'attestation.offlineSyncWindowHours') return 72;
         return undefined;
       }),
     } as any;
-    return { service: new AttendanceService(prisma, config), prisma };
+    const attestation = {
+      verify: jest.fn().mockResolvedValue({
+        status: 'VERIFIED',
+        reason: 'Signature verified against the enrolled device key.',
+        provider: 'DEVICE_KEY_HMAC',
+        deviceRegistrationId: 'dev-reg-1',
+      }),
+      ...attestationOverrides,
+    } as any;
+    return { service: new AttendanceService(prisma, config, attestation), prisma, attestation };
   }
 
   const validPayload = {
@@ -165,6 +184,87 @@ describe('AttendanceService', () => {
       }),
     );
     expect(prisma.attendanceDay.update).toHaveBeenCalled();
+  });
+
+  it('flags a mock-location punch as a trust signal instead of rejecting it outright', async () => {
+    const { service, prisma } = createService();
+
+    const res = await service.punch('user-1', {
+      ...insideOfficePayload,
+      isMockLocation: true,
+    });
+
+    expect(res.status).toBe('FLAGGED');
+    expect(prisma.attendanceRecord.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'FLAGGED',
+          securityFlags: ['MOCK_LOCATION_SIGNAL'],
+          isMockLocation: true,
+        }),
+      }),
+    );
+    expect(prisma.attendanceException.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ type: 'CLIENT_TRUST_SIGNAL', severity: 'HIGH' }),
+      }),
+    );
+  });
+
+  it('flags an unattested punch and records the UNATTESTED_PUNCH exception', async () => {
+    const { service, prisma } = createService(
+      {},
+      {
+        verify: jest.fn().mockResolvedValue({
+          status: 'UNATTESTED',
+          reason: 'Punch arrived without a registered device signature.',
+          provider: null,
+          deviceRegistrationId: null,
+        }),
+      },
+    );
+
+    const res = await service.punch('user-1', insideOfficePayload);
+
+    expect(res.status).toBe('FLAGGED');
+    expect(prisma.attendanceRecord.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          attestationStatus: 'UNATTESTED',
+          securityFlags: ['ATTESTATION_UNATTESTED'],
+        }),
+      }),
+    );
+    expect(prisma.attendanceException.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ type: 'UNATTESTED_PUNCH', severity: 'MEDIUM' }),
+      }),
+    );
+  });
+
+  it('rejects a replayed punch before writing any attendance record', async () => {
+    const { service, prisma } = createService(
+      {},
+      {
+        verify: jest.fn().mockResolvedValue({
+          status: 'REPLAYED',
+          reason: 'This punch event has already been recorded.',
+          provider: 'DEVICE_KEY_HMAC',
+          deviceRegistrationId: 'dev-reg-1',
+        }),
+      },
+    );
+
+    await expect(
+      service.punch('user-1', { ...insideOfficePayload, clientEventId: 'evt-1' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.attendanceRecord.create).not.toHaveBeenCalled();
+    expect(prisma.auditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ action: 'ATTENDANCE_PUNCH_REPLAY_REJECTED' }),
+      }),
+    );
   });
 
   it('prevents a second check-in while the employee is already checked in', async () => {
@@ -292,6 +392,74 @@ describe('AttendanceService', () => {
           data: expect.objectContaining({ mode: 'REMOTE' }),
         }),
       );
+    });
+  });
+
+  describe('Offline punch sync', () => {
+    it('replays each queued punch through the wider sync window and reports per-item outcomes', async () => {
+      const { service } = createService();
+      const punchSpy = jest
+        .spyOn(service, 'punch')
+        .mockImplementationOnce(async () => {
+          throw new BadRequestException('Anti-Spoofing Layer 2 Violation');
+        })
+        .mockImplementationOnce(async () => ({ record: { id: 'record-2' } }) as any);
+
+      const res = await service.syncOfflinePunches('user-1', 'ws-1', {
+        punches: [
+          {
+            queueId: 'queue-1',
+            type: PunchType.CHECK_IN,
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 10,
+            clientTimestamp: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
+            branchId: branch.id,
+            deviceId: 'dev-1',
+            punchSignature: 'sig-1',
+            clientEventId: 'evt-1',
+          },
+          {
+            queueId: 'queue-2',
+            type: PunchType.CHECK_OUT,
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 10,
+            clientTimestamp: new Date().toISOString(),
+            branchId: branch.id,
+          },
+        ],
+      } as any);
+
+      expect(res).toMatchObject({ accepted: 1, rejected: 1 });
+      expect(res.results[0]).toMatchObject({
+        queueId: 'queue-1',
+        status: 'REJECTED',
+        reason: 'Anti-Spoofing Layer 2 Violation',
+      });
+      expect(res.results[1]).toMatchObject({
+        queueId: 'queue-2',
+        status: 'ACCEPTED',
+        recordId: 'record-2',
+      });
+      // 72h window keeps a queued morning punch from tripping the live 5-minute drift check.
+      expect(punchSpy).toHaveBeenNthCalledWith(
+        1,
+        'user-1',
+        expect.objectContaining({ deviceId: 'dev-1', punchSignature: 'sig-1' }),
+        'ws-1',
+        { offlineWindowMinutes: 72 * 60 },
+      );
+    });
+
+    it('returns an empty summary when the queue is empty', async () => {
+      const { service } = createService();
+
+      await expect(service.syncOfflinePunches('user-1', 'ws-1', { punches: [] })).resolves.toEqual({
+        accepted: 0,
+        rejected: 0,
+        results: [],
+      });
     });
   });
 

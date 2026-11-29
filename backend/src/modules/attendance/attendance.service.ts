@@ -4,13 +4,18 @@ import {
   ForbiddenException,
   UnauthorizedException,
   NotFoundException,
+  ConflictException,
   Logger,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
+import { DeviceAttestationService } from './device-attestation.service';
 import {
+  EnrollDeviceDto,
   PunchAttendanceDto,
   PunchType,
+  RevokeDeviceDto,
+  SyncOfflinePunchesDto,
 } from './dto/attendance.dto';
 import {
   CreateRemoteRequestDto,
@@ -39,17 +44,25 @@ export class AttendanceService {
   constructor(
     private prisma: PrismaService,
     private configService: ConfigService,
+    private deviceAttestation: DeviceAttestationService,
   ) {}
 
   /**
-   * Evaluates 6-layer anti-spoofing criteria against the incoming punch payload.
+   * Evaluates the anti-spoofing criteria against the incoming punch payload.
+   *
+   * Phase B: layers 1, 4 and 6 read client-declared booleans, so they can no longer
+   * decide the verdict. They are collected as `signals` and surface as a FLAGGED
+   * record plus an exception, while the layers the server can compute itself
+   * (accuracy, clock drift, geofence) still reject the punch outright.
    */
   private validateAntiSpoofing(
     dto: PunchAttendanceDto,
     branch: { latitude: number; longitude: number; geofenceRadiusMeters: number; name: string },
+    offlineWindowMinutes?: number,
   ) {
     const serverNow = Date.now();
     const clientTime = new Date(dto.clientTimestamp).getTime();
+    const signals: string[] = [];
 
     if (!Number.isFinite(dto.latitude) || dto.latitude < -90 || dto.latitude > 90) {
       throw new BadRequestException('Latitude must be a valid value between -90 and 90 degrees.');
@@ -64,11 +77,9 @@ export class AttendanceService {
       throw new BadRequestException('Client timestamp is invalid.');
     }
 
-    // Layer 1: Mock Location Detection
+    // Layer 1: Mock Location Detection (client signal)
     if (dto.isMockLocation) {
-      throw new ForbiddenException(
-        'Anti-Spoofing Layer 1 Violation: Mock/Fake GPS location provider detected.',
-      );
+      signals.push('MOCK_LOCATION_SIGNAL');
     }
 
     // Layer 2: GPS Accuracy Radius <= 50m
@@ -79,8 +90,11 @@ export class AttendanceService {
       );
     }
 
-    // Layer 3: NTP Server Time Synchronization (Drift <= 5 min)
-    const maxDriftMinutes = this.configService.get<number>('security.maxAllowedNtpDriftMinutes') || 5;
+    // Layer 3: NTP Server Time Synchronization (Drift <= 5 min).
+    // Queued offline punches are legitimately stale, so they get the sync window instead.
+    const maxDriftMinutes =
+      offlineWindowMinutes ??
+      (this.configService.get<number>('security.maxAllowedNtpDriftMinutes') || 5);
     const driftMs = Math.abs(serverNow - clientTime);
     if (driftMs > maxDriftMinutes * 60 * 1000) {
       const driftSeconds = Math.round(driftMs / 1000);
@@ -89,11 +103,9 @@ export class AttendanceService {
       );
     }
 
-    // Layer 4: Root / Jailbreak Integrity
+    // Layer 4: Root / Jailbreak Integrity (client signal)
     if (dto.isDeviceRooted) {
-      throw new ForbiddenException(
-        'Anti-Spoofing Layer 4 Violation: Tampered or rooted/jailbroken operating system detected.',
-      );
+      signals.push('ROOTED_DEVICE_SIGNAL');
     }
 
     // Layer 5: Branch Geofence Boundary Check (office check-in punches only).
@@ -112,14 +124,12 @@ export class AttendanceService {
       );
     }
 
-    // Layer 6: Biometric Authentication Check
-    if (!dto.biometricVerified) {
-      throw new UnauthorizedException(
-        'Anti-Spoofing Layer 6 Violation: Biometric verification (Face ID / Fingerprint) was not confirmed.',
-      );
+    // Layer 6: Biometric Authentication Check (client signal)
+    if (dto.biometricVerified === false) {
+      signals.push('BIOMETRIC_UNVERIFIED_SIGNAL');
     }
 
-    return { isInside, distanceMeters };
+    return { isInside, distanceMeters, signals };
   }
 
   /**
@@ -177,7 +187,12 @@ export class AttendanceService {
     return day;
   }
 
-  async punch(userId: string, dto: PunchAttendanceDto, workspaceId?: string | null) {
+  async punch(
+    userId: string,
+    dto: PunchAttendanceDto,
+    workspaceId?: string | null,
+    options?: { offlineWindowMinutes?: number },
+  ) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       include: { branch: true },
@@ -236,6 +251,41 @@ export class AttendanceService {
       }
     }
 
+    // Phase B: the device verdict is resolved before any day/record state is touched, so a
+    // replayed event id cannot advance the check-in state machine.
+    const attestation = await this.deviceAttestation.verify({
+      userId,
+      deviceId: dto.deviceId,
+      signature: dto.punchSignature,
+      windowSeconds: options?.offlineWindowMinutes
+        ? options.offlineWindowMinutes * 60
+        : undefined,
+      payload: {
+        userId,
+        deviceId: dto.deviceId || '',
+        type: dto.type,
+        clientTimestamp: dto.clientTimestamp,
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        accuracyMeters: dto.accuracyMeters,
+        branchId: dto.branchId,
+        clientEventId: dto.clientEventId,
+      },
+    });
+
+    if (attestation.status === 'REPLAYED') {
+      await this.prisma.auditLog.create({
+        data: {
+          actorUserId: userId,
+          workspaceId: workspaceId ?? null,
+          action: 'ATTENDANCE_PUNCH_REPLAY_REJECTED',
+          resource: 'AttendanceRecord',
+          detailsJson: { type: dto.type, clientEventId: dto.clientEventId, reason: attestation.reason },
+        },
+      });
+      throw new ConflictException(attestation.reason);
+    }
+
     const todayDay = await this.getOrCreateDay(userId, user, todayIso, workspaceId);
 
     // Query today's existing punches
@@ -267,11 +317,16 @@ export class AttendanceService {
       }
     }
 
-    // Run 6-layer anti-spoofing engine
+    // Run the anti-spoofing engine
     let isInside = true;
     let distanceMeters = 0;
+    let clientSignals: string[] = [];
     try {
-      ({ isInside, distanceMeters } = this.validateAntiSpoofing(dto, branch));
+      ({ isInside, distanceMeters, signals: clientSignals } = this.validateAntiSpoofing(
+        dto,
+        branch,
+        options?.offlineWindowMinutes,
+      ));
     } catch (error) {
       try {
         await this.prisma.auditLog.create({
@@ -297,10 +352,15 @@ export class AttendanceService {
     const isGeofenceException =
       dto.workMode !== 'REMOTE' && !isInside && dto.type === PunchType.CHECK_OUT;
 
-    const recordStatus = isGeofenceException ? 'FLAGGED' : 'VERIFIED';
+    const recordStatus =
+      attestation.status === 'VERIFIED' && clientSignals.length === 0 && !isGeofenceException
+        ? 'VERIFIED'
+        : 'FLAGGED';
     const securityFlags: string[] = [];
     if (dto.workMode === 'REMOTE') securityFlags.push('AUTHORIZED_REMOTE_HUB');
     if (isGeofenceException) securityFlags.push('OUTSIDE_GEOFENCE_CHECKOUT');
+    securityFlags.push(...clientSignals);
+    if (attestation.status !== 'VERIFIED') securityFlags.push(`ATTESTATION_${attestation.status}`);
 
     const now = new Date();
     const clockTime = formatLocalClockTime(now, userTimezone);
@@ -320,12 +380,16 @@ export class AttendanceService {
         longitude: dto.longitude,
         accuracyMeters: dto.accuracyMeters,
         distanceToBranch: distanceMeters,
-        isMockLocation: dto.isMockLocation,
-        isDeviceRooted: dto.isDeviceRooted,
-        biometricVerified: dto.biometricVerified,
+        isMockLocation: dto.isMockLocation ?? false,
+        isDeviceRooted: dto.isDeviceRooted ?? false,
+        biometricVerified: dto.biometricVerified ?? false,
+        attestationStatus: attestation.status,
+        attestationReason: attestation.reason,
+        attestationProvider: attestation.provider,
+        deviceRegistrationId: attestation.deviceRegistrationId,
         workMode: dto.workMode === 'REMOTE' ? 'REMOTE' : 'OFFICE',
         wifiBssid: dto.wifiBssid,
-        wasOfflineSynced: false,
+        wasOfflineSynced: options?.offlineWindowMinutes !== undefined,
         securityFlags,
         status: recordStatus,
         notes: dto.notes,
@@ -387,7 +451,7 @@ export class AttendanceService {
           updateData.overtimeMinutes = calculateShiftOvertimeMinutes(now, tz, shift);
         }
         updateData.status =
-          todayDay.openExceptionCount > 0 || isGeofenceException ? 'FLAGGED' : 'VERIFIED';
+          todayDay.openExceptionCount > 0 || recordStatus === 'FLAGGED' ? 'FLAGGED' : 'VERIFIED';
       }
 
       // Record non-blocking geofence exception
@@ -407,6 +471,42 @@ export class AttendanceService {
           },
         });
         updateData.openExceptionCount = (todayDay.openExceptionCount || 0) + 1;
+      }
+
+      // Phase B: device evidence exceptions, so a reviewer sees why a punch is flagged
+      if (this.prisma.attendanceException) {
+        const evidenceExceptions: Array<{ type: 'UNATTESTED_PUNCH' | 'ATTESTATION_FAILED' | 'CLIENT_TRUST_SIGNAL'; severity: 'MEDIUM' | 'HIGH' }> = [];
+
+        if (attestation.status === 'UNATTESTED') {
+          evidenceExceptions.push({ type: 'UNATTESTED_PUNCH', severity: 'MEDIUM' });
+        } else if (attestation.status === 'FAILED') {
+          evidenceExceptions.push({ type: 'ATTESTATION_FAILED', severity: 'HIGH' });
+        }
+        if (clientSignals.length > 0) {
+          evidenceExceptions.push({ type: 'CLIENT_TRUST_SIGNAL', severity: 'HIGH' });
+        }
+
+        for (const evidenceException of evidenceExceptions) {
+          await this.prisma.attendanceException.create({
+            data: {
+              dayId: todayDay.id,
+              recordId: record.id,
+              type: evidenceException.type,
+              severity: evidenceException.severity,
+              status: 'OPEN',
+              detailsJson: {
+                attestationStatus: attestation.status,
+                attestationReason: attestation.reason,
+                attestationProvider: attestation.provider,
+                clientSignals,
+                deviceId: dto.deviceId ?? null,
+              },
+            },
+          });
+          updateData.openExceptionCount =
+            (updateData.openExceptionCount ?? todayDay.openExceptionCount ?? 0) + 1;
+          updateData.status = 'FLAGGED';
+        }
       }
 
       if (Object.keys(updateData).length > 0) {
@@ -453,7 +553,9 @@ export class AttendanceService {
             : 'Break ended';
 
     return {
-      message: `${actionText} recorded successfully.${isGeofenceException ? ' Flagged for HR review.' : ''}`,
+      message: `${actionText} recorded successfully.${recordStatus === 'FLAGGED' ? ' Flagged for HR review.' : ''}`,
+      status: recordStatus,
+      attestationStatus: attestation.status,
       record,
     };
   }
@@ -747,12 +849,95 @@ export class AttendanceService {
     };
   }
 
-  // --- Offline & Legacy Queries ---
+  // --- Offline & Device Attestation ---
 
-  async syncOfflinePunches() {
-    throw new ForbiddenException(
-      'Offline attendance sync is disabled until punches can be verified with a registered device signing key.',
-    );
+  /** The signing secret is returned once; the server keeps only a hash and an encrypted copy. */
+  async enrollDevice(
+    userId: string,
+    workspaceId: string | null | undefined,
+    dto: EnrollDeviceDto,
+  ) {
+    return this.deviceAttestation.enroll({
+      userId,
+      workspaceId,
+      platform: dto.platform,
+      deviceId: dto.deviceId,
+    });
+  }
+
+  async listMyDevices(userId: string) {
+    return this.deviceAttestation.listForUser(userId);
+  }
+
+  async revokeDevice(userId: string, dto: RevokeDeviceDto) {
+    return this.deviceAttestation.revoke({ userId, deviceId: dto.deviceId, actorId: userId });
+  }
+
+  /**
+   * Phase B: queued offline punches are accepted only through the same signature
+   * verifier as live punches, with a wider staleness window. Each item is reported
+   * back individually so the client can drop accepted events and retry rejected ones.
+   */
+  async syncOfflinePunches(
+    userId: string,
+    workspaceId: string | null | undefined,
+    dto: SyncOfflinePunchesDto,
+  ) {
+    if (!dto.punches?.length) {
+      return { accepted: 0, rejected: 0, results: [] };
+    }
+
+    const windowHours =
+      this.configService.get<number>('attestation.offlineSyncWindowHours') || 72;
+
+    const results: Array<{
+      queueId: string;
+      status: 'ACCEPTED' | 'REJECTED';
+      reason?: string;
+      recordId?: string;
+    }> = [];
+
+    for (const item of dto.punches) {
+      const payload: PunchAttendanceDto = {
+        ...new PunchAttendanceDto(),
+        type: item.type,
+        latitude: item.latitude,
+        longitude: item.longitude,
+        accuracyMeters: item.accuracyMeters,
+        clientTimestamp: item.clientTimestamp,
+        branchId: item.branchId,
+        deviceId: item.deviceId,
+        punchSignature: item.punchSignature,
+        clientEventId: item.clientEventId,
+        isMockLocation: item.isMockLocation,
+        isDeviceRooted: item.isDeviceRooted,
+        biometricVerified: item.biometricVerified,
+        workMode: item.workMode,
+      };
+
+      try {
+        const result = await this.punch(userId, payload, workspaceId, {
+          offlineWindowMinutes: windowHours * 60,
+        });
+        results.push({
+          queueId: item.queueId,
+          status: 'ACCEPTED',
+          recordId: (result as { record?: { id: string } })?.record?.id,
+        });
+      } catch (error) {
+        results.push({
+          queueId: item.queueId,
+          status: 'REJECTED',
+          reason: error instanceof Error ? error.message : 'Unknown sync failure',
+        });
+      }
+    }
+
+    return {
+      accepted: results.filter((result) => result.status === 'ACCEPTED').length,
+      rejected: results.filter((result) => result.status === 'REJECTED').length,
+      results,
+    };
   }
 
   async getMyHistory(userId: string, limit: number = 30) {

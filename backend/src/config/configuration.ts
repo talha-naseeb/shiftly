@@ -56,6 +56,11 @@ export interface AppConfig {
     maxAllowedNtpDriftMinutes: number;
     trustProxy: boolean | number | string;
   };
+  attestation: {
+    keyEncryptionSecret: string;
+    signatureWindowSeconds: number;
+    offlineSyncWindowHours: number;
+  };
   saudiLabor: {
     gosiEmployeeRate: number;
     gosiEmployerRate: number;
@@ -123,6 +128,24 @@ export default (): AppConfig => {
         process.env.MAX_ALLOWED_NTP_DRIFT_MINUTES || '5',
       ),
       trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    },
+    // Phase B: device enrolment secrets are stored encrypted with this KEK, and a
+    // punch signature is only accepted inside the skew window.
+    attestation: {
+      keyEncryptionSecret: resolveRequiredValue(
+        'DEVICE_KEY_ENCRYPTION_SECRET',
+        process.env.DEVICE_KEY_ENCRYPTION_SECRET,
+        'macqhr-local-device-key-secret-change-me',
+        environment,
+      ),
+      signatureWindowSeconds: parseInt(
+        process.env.PUNCH_SIGNATURE_WINDOW_SECONDS || '300',
+        10,
+      ),
+      offlineSyncWindowHours: parseInt(
+        process.env.OFFLINE_SYNC_WINDOW_HOURS || '72',
+        10,
+      ),
     },
     saudiLabor: {
       gosiEmployeeRate: parseFloat(

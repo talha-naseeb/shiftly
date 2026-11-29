@@ -83,6 +83,15 @@ enum LocationVerdict {
   UNVERIFIED
 }
 
+// Phase B: server-side verdict on the device evidence attached to a punch.
+// A punch is only ever VERIFIED when the server validated the payload itself.
+enum AttestationStatus {
+  VERIFIED
+  UNATTESTED
+  FAILED
+  REPLAYED
+}
+
 enum RemoteRequestStatus {
   PENDING
   APPROVED
@@ -97,6 +106,11 @@ enum ExceptionType {
   LATE_DECLARATION
   LOW_ACCURACY_CHECKOUT
   UNVERIFIED_CHECKOUT
+  // Phase B: evidence-driven exceptions
+  UNATTESTED_PUNCH
+  ATTESTATION_FAILED
+  REPLAYED_PUNCH
+  CLIENT_TRUST_SIGNAL
 }
 
 enum ExceptionSeverity {
@@ -206,6 +220,7 @@ model User {
   salaryRecords       EmployeeSalaryRecord[]
   notifications       Notification[]         @relation("UserNotifications")
   deviceTokens        DeviceToken[]          @relation("UserDeviceTokens")
+  deviceRegistrations DeviceRegistration[]   @relation("UserDeviceRegistrations")
   payslips            Payslip[]
   preparedPayrollRuns PayrollRun[]           @relation("PayrollPreparedBy")
   reviewedPayrollRuns PayrollRun[]           @relation("PayrollReviewedBy")
@@ -297,6 +312,14 @@ model AttendanceRecord {
   wifiBssid         String?
   biometricVerified Boolean @default(true)
 
+  // Phase B: server-verified device evidence. The booleans above are retained as
+  // reported client signals only; this block carries the verdict the server derived.
+  attestationStatus    AttestationStatus   @default(UNATTESTED)
+  attestationReason    String?
+  attestationProvider  String?
+  deviceRegistrationId String?
+  deviceRegistration   DeviceRegistration? @relation(fields: [deviceRegistrationId], references: [id], onDelete: SetNull)
+
   // Location event metadata
   clientEventId      String?
   reasonCode         String?
@@ -329,6 +352,8 @@ model AttendanceRecord {
   @@index([dayId])
   @@index([workspaceId, dateIso])
   @@index([userId, timestamp])
+  @@index([workspaceId, attestationStatus])
+  @@unique([userId, clientEventId])
 }
 
 model AttendanceDay {
@@ -713,6 +738,36 @@ model DeviceToken {
   updatedAt DateTime       @updatedAt
 
   @@index([userId])
+}
+
+// Phase B: a device the app enrolled, holding only the digest of its enrolment
+// secret so a database read cannot mint punch signatures.
+model DeviceRegistration {
+  id String @id @default(uuid())
+
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  userId String
+  user   User   @relation("UserDeviceRegistrations", fields: [userId], references: [id], onDelete: Cascade)
+
+  deviceId    String
+  platform    DevicePlatform
+  secretHash     String
+  secretEncrypted String
+  enrolledAt  DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  revokedAt   DateTime?
+  revokedById String?
+
+  attendanceRecords AttendanceRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, deviceId])
+  @@index([workspaceId])
+  @@index([userId, revokedAt])
 }
 
 enum PayrollRunStatus {
@@ -1108,6 +1163,7 @@ model Workspace {
   subscription        Subscription?
   branches            Branch[]
   attendanceRecords   AttendanceRecord[]
+  deviceRegistrations DeviceRegistration[]
   attendanceDays      AttendanceDay[]
   leaveBalances       LeaveBalance[]
   leaveRequests       LeaveRequest[]

@@ -20,7 +20,12 @@ import {
   MinLength,
 } from 'class-validator';
 import { AttendanceService } from './attendance.service';
-import { PunchAttendanceDto, SyncOfflinePunchesDto } from './dto/attendance.dto';
+import {
+  PunchAttendanceDto,
+  SyncOfflinePunchesDto,
+  EnrollDeviceDto,
+  RevokeDeviceDto,
+} from './dto/attendance.dto';
 import {
   CreateRemoteRequestDto,
   DecideRemoteRequestDto,
@@ -168,18 +173,46 @@ export class AttendanceController {
     return this.attendanceService.reviewException(user.id, id, dto, user.workspaceId);
   }
 
+  // --- Device Attestation (Phase B) ---
+
+  @Post('devices/register')
+  @ApiOperation({
+    summary: 'Enrol this device for punch signing. Returns the signing secret once.',
+  })
+  async registerDevice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: EnrollDeviceDto,
+  ) {
+    return this.attendanceService.enrollDevice(user.id, user.workspaceId, dto);
+  }
+
+  @Get('devices/mine')
+  @ApiOperation({ summary: 'List the current employee enrolled devices' })
+  async myDevices(@CurrentUser() user: AuthenticatedUser) {
+    return this.attendanceService.listMyDevices(user.id);
+  }
+
+  @Post('devices/revoke')
+  @ApiOperation({ summary: 'Revoke a device signing key for the current employee' })
+  async revokeDevice(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: RevokeDeviceDto,
+  ) {
+    return this.attendanceService.revokeDevice(user.id, dto);
+  }
+
   // --- Offline & Reporting Endpoints ---
 
   @Post('offline-sync')
   @ApiOperation({
-    summary: 'Offline punch sync (disabled until device signing keys are supported)',
+    summary: 'Replay queued offline punches through the device signature verifier',
   })
-  @ApiResponse({ status: 403, description: 'Offline punch verification is not securely configured' })
+  @ApiResponse({ status: 201, description: 'Each queued punch is accepted or rejected individually' })
   async syncOffline(
-    @CurrentUser() _user: AuthenticatedUser,
-    @Body() _syncDto: SyncOfflinePunchesDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() syncDto: SyncOfflinePunchesDto,
   ) {
-    return this.attendanceService.syncOfflinePunches();
+    return this.attendanceService.syncOfflinePunches(user.id, user.workspaceId, syncDto);
   }
 
   @Get('my-history')

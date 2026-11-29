@@ -47,15 +47,26 @@ describe('configuration', () => {
     expect(() => configuration()).toThrow(/at least 32 characters/);
   });
 
+  it('fails fast in production when the device key encryption secret is missing', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.JWT_SECRET = 'a'.repeat(48);
+    delete process.env.DEVICE_KEY_ENCRYPTION_SECRET;
+
+    expect(() => configuration()).toThrow(/DEVICE_KEY_ENCRYPTION_SECRET/);
+  });
+
   it('accepts a complete production configuration', () => {
     process.env.NODE_ENV = 'production';
     process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
     process.env.JWT_SECRET = 'a'.repeat(48);
+    process.env.DEVICE_KEY_ENCRYPTION_SECRET = 'k'.repeat(48);
 
     const config = configuration();
 
     expect(config.environment).toBe('production');
     expect(config.jwt.secret).toHaveLength(48);
+    expect(config.attestation.keyEncryptionSecret).toHaveLength(48);
   });
 
   it('parses TRUST_PROXY into an express-compatible value', () => {
