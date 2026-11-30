@@ -199,12 +199,20 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 | F1 silent branch-form validation | 🔶 Fix saved in the two files + typecheck clean; browser re-test still to do |
 | Cross-tenant **automated** API leak suite run | ✅ Ran as part of the green `verify:all` (29 Nov) |
 | `npm run verify:all` — clean full run | ✅ **PASSED, ended green 29 Nov 2026** (first run had failed on stale files; web-admin typecheck clean, then the full re-run passed) |
-| Gates G9 (Phase 14) / G10 (Phase 15) sign-off | ⏳ Pending Talha |
-| Gate GA file signed for the push commit SHA | ⏳ Pending (after verify:all + commit) |
-| One-commit push to `development` | ⏳ Not pushed yet (commit is local) |
+| Gates G9 (Phase 14) / G10 (Phase 15) sign-off | ✅ Signed by Talha 30 Nov (approved in chat) |
+| Gate GA file signed for the push commit SHA | ✅ Done 30 Nov |
+| One-commit push to `development` | ✅ Pushed 30 Nov — combined A+B+C+D push, origin/development at `5f104f5d` |
 | Mobile surface E2E; claims/documents with real records | ⏳ Untested |
 
-**In one sentence: Phase A's engineering is done, browser-proven, and verify:all is green; only the formal closing steps remain — the gate sign-offs and the push.**
+**In one sentence: Phase A is fully closed — engineering done, browser-proven, verify:all green, gates signed, and pushed on 30 Nov 2026.**
+
+### Phases B–E checklist (added 30 Nov 2026)
+| Phase | Status |
+| --- | --- |
+| B — Attendance attestation (device keys, HMAC-signed punches, replay protection, signed offline sync) | ✅ Done, verified, pushed (`5f104f5d`). Play Integrity/App Attest deliberately deferred |
+| C — Async platform (durable Postgres outbox, workers, document-expiry alerts, outbox stats) | ✅ Done, verified (verify:all green 30 Nov), pushed (`5f104f5d`). BullMQ/Redis deliberately not adopted — Postgres outbox meets the requirements |
+| D — Surfaces (platform onboarding without operator membership, outbox workspace scoping + migration, F2 toasts closed, Theme 2 tokens, marketing website EN+AR) | ✅ Done, verified, pushed (`5f104f5d`). Manual browser rows D-06…D-11 remain deferred checks before any production deploy |
+| E — Backend hardening & scale (golden tests, god-service splits, rules engine, pagination, observability, Redis throttling, Render diagnosis) | 🔶 **Built 30 Nov, in the working tree — NOT yet verified or pushed.** Talha's run: `Mac-HR/PHASE-E-COMMANDS.txt`. Report: `docs/qa/phase-e-report.md`; draft gate `docs/qa/gates/phase-e.md` (PENDING) |
 
 ### Component status
 | Component | Status |
@@ -212,22 +220,22 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 | Backend (NestJS + Prisma) | Phases 1–15 built; Phase A isolation fix applied; builds clean locally |
 | Web admin (Vite + React) | Working locally against the local DB; login + isolation + AR/RTL + dark mode browser-tested; typecheck clean (29 Nov) |
 | Mobile app (Expo / RN) | Built through the earlier phases; **not** re-tested in this Phase A round |
-| Platform Super Admin Console | Exists inside web-admin (`/platform`); extraction into its own build/deploy is Phase D |
-| Public marketing website | Not built yet — Phase D |
-| Production (Neon + Render) | Neon schema current; three failed Render deploys (11 Nov) still undiagnosed — Phase E |
+| Platform Super Admin Console | Exists inside web-admin (`/platform`); extraction into its own build/deploy is planned (Phase E WS8 wrote the plan; extraction itself not started) |
+| Public marketing website | ✅ Built in Phase D (static, EN + full Arabic RTL, Emerald + Sand); demo form is toast-only, stores nothing |
+| Production (Neon + Render) | Neon schema current. Render 11 Nov failures **diagnosed in Phase E** (most likely: unset `sync:false` DB URLs; deep-check health path; free-plan build pressure; unpinned Node) — dashboard checklist in the Phase E report. render.yaml fixed repo-side: `DEVICE_KEY_ENCRYPTION_SECRET` declared (its absence would crash-loop the next deploy), Node pinned to 20, health check moved to liveness |
 
 ---
 
 ## 8. Known issues & risks (honest list)
 
 1. ~~verify:all has not yet had a clean full run~~ — **resolved 29 Nov: verify:all ended green.** The remaining push blocker is purely procedural: the signed gate file for the exact commit SHA.
-2. **Onboarding ownership gap (design known, code not yet changed):** creating a workspace via `POST /workspaces` makes the platform admin its OWNER member. Must be fixed before onboarding a real client (designed 29 Nov, §6.10).
+2. ~~**Onboarding ownership gap**~~ — **resolved in Phase D (30 Nov):** `POST /platform/workspaces` creates the business + client OWNER account with zero operator membership.
 3. **Findings F1–F9** from the browser run (§6.8) — F1/F2 (silent UI / toast adoption) are the valuable ones; the rest are polish. None block isolation.
 4. **Second client still blocked until Phase A closes:** the fix is in and browser-proven, but the gate discipline says no real client onboarding until GA is signed and pushed.
-5. **Attendance is still client-asserted** (spoofable) — Phase B.
-6. **No async queue** — notifications/exports still synchronous — Phase C.
-7. **God services** (`workspaces.service.ts` ~50KB, `payroll.service.ts` ~41KB, `attendance.service.ts` ~28KB) — Phase E split, with payroll golden-file tests.
-8. **Render deploy failures (11 Nov)** undiagnosed — Phase E.
+5. ~~**Attendance is still client-asserted**~~ — **resolved in Phase B (30 Nov):** device keys + per-punch HMAC verification + replay protection. Play Integrity/App Attest still deferred by design.
+6. ~~**No async queue**~~ — **resolved in Phase C (30 Nov):** durable Postgres outbox with retry/dead-letter; producers off the request path.
+7. ~~**God services**~~ — **split in Phase E (30 Nov, unverified until Talha's run):** payroll/workspaces/attendance are now facades over focused sub-services, guarded by payroll golden-file tests written first.
+8. ~~**Render deploy failures (11 Nov)** undiagnosed~~ — **diagnosed in Phase E (30 Nov)** with repo-side fixes in render.yaml; the dashboard-side confirmation (DB env values, failure stage in the deploy logs) is still Talha's to check — see the Phase E report WS7 checklist. New Phase E risks: the Redis throttler Lua script has never run against a live Redis (no Redis provisioned; in-process storage is the default everywhere today), and Phase E as a whole awaits Talha's verify run.
 9. **Duplicate reporting-line fields** (`User.managerId`/`reportsToId` vs `Membership.reportsToMembershipId`) were in the Phase A PRD scope; the PRD's pick (Membership as source of truth) still needs its migration/cleanup confirmed as a separate task.
 10. **Name/email search speed:** "contains" searches won't benefit from the new indexes; `pg_trgm` only if it ever feels slow.
 11. **Docs truth:** README/SPRINT_PLAN on the Mac still lag the code until the prepared drafts are applied.
@@ -236,20 +244,19 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 
 ## 9. Next plan
 
-### Immediate (close Phase A) — in order
-1. ~~Re-run `npm run verify:all`~~ — **DONE, ended green 29 Nov 2026.**
-2. **Confirm everything is committed:** `git status --short` + `git log --oneline -3` — the login toast fix and the F1/F2 file edits came after the earlier local commit, so the final commit must include them before any gate is signed for a SHA.
-3. **Browser re-test of F1** (branch form, empty Arabic name) to confirm the saved fix — quick, can ride along with any other browser check.
-4. **Apply the README / SPRINT_PLAN drafts** to the Mac originals (Talha's word).
-5. **Gate sign-offs:** G9 (Phase 14), G10 (Phase 15), then the Phase A gate file (GA) prepared for the exact push commit SHA, signed by Talha, committed as a gate-only commit.
-6. **Push:** one commit, everything, `git push origin development`. Muse verifies the commit on GitHub afterwards.
-7. **Onboarding fix** (from the privacy design): `POST /workspaces` creates the business + the client's admin account, platform admin gets no membership. Small, high-value — schedule right after the push, before any real client is onboarded.
+### Immediate — in order (updated 30 Nov 2026)
+1. ~~Close Phase A (verify, gates, push)~~ — **DONE 30 Nov**: verify:all green, G9/G10/Phase B gates signed, combined A–D push landed at `5f104f5d`.
+2. **Run Phase E:** `Mac-HR/PHASE-E-COMMANDS.txt` — install ioredis, targeted tests, full verify:all, 5 commits, push. Phase E is built and agent-verified (130 harness tests) but nothing counts until this run is green.
+3. **Sign the Phase C, D and E gates** once their verify evidence exists (C/D evidence is the 30 Nov green run; E's is step 2).
+4. **Render dashboard checklist** (Phase E report, WS7) — confirm `DATABASE_URL`/`DATABASE_URL_UNPOOLED` have values and identify the 11 Nov failure stage from the deploy logs, BEFORE the next production deploy.
+5. **Deferred manual checks before any production deploy:** Phase D browser rows D-06…D-11; Phase E rows E-07/E-08/E-11 (health probes, Swagger auth, JSON logs against the running backend).
+6. **Apply the README / SPRINT_PLAN drafts** to the Mac originals (Talha's word) — still outstanding from Phase A.
 
 ### Then the roadmap (PRD order)
-- **Phase B — Attendance Integrity:** Play Integrity (Android) / App Attest (iOS) verdicts verified server-side; punch status from verified evidence only; signed offline queue with replay protection; physical-device tests.
-- **Phase C — Async Platform:** BullMQ + Redis; notifications, Teams/Outlook delivery, WPS/payroll exports and document-expiry alerts moved to workers with retry + dead-letter; real push (FCM/APNs); idempotency keys; admin failed-jobs view.
-- **Phase D — Surfaces 2+1:** web-admin becomes the unified client panel (role-based navigation); Super Admin Console extracted to its own build/subdomain with MFA; shared UI kit; **public marketing website** (Emerald + Sand, EN + AR, demo booking); Phase 16 QA gaps closed; toast adoption completed (F2) and the F3/F6 polish fixed here.
-- **Phase E — Hardening & Scale:** split god services; versioned payroll rules engine (GOSI/EOSB per country, effective-dated); Redis-backed throttling/sessions; pagination everywhere; observability (structured logs, error tracking, health endpoints); **diagnose the Render deploy failures**; Swagger off in production by default.
+- ~~**Phase B — Attendance Integrity**~~ ✅ Done 30 Nov (device attestation + signed offline sync; Play Integrity/App Attest deferred).
+- ~~**Phase C — Async Platform**~~ ✅ Done 30 Nov (Postgres outbox instead of BullMQ/Redis — deliberate; expiry alerts; admin failed-jobs view + stats).
+- ~~**Phase D — Surfaces 2+1**~~ ✅ Done 30 Nov (onboarding fix, outbox scoping, Theme 2, marketing website, F2 closed). Super Admin extraction + platform MFA carried into Phase E as WS8 — plan/design written there, implementation not started.
+- ~~**Phase E — Hardening & Scale**~~ 🔶 Built 30 Nov (see the B–E checklist above); awaiting Talha's verify + push.
 - **Phase G — Performance Management:** goals/OKRs, review cycles, self + manager evaluations, 360 feedback, calibration.
 - **Phase H — Launch:** security pass + secrets rotation, backup/restore drill, first real client onboarding, store submissions, production deploy with smoke suite.
 - **Phase F — Recruitment:** deferred — only after A–E (and G, if prioritised).
@@ -268,6 +275,10 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 | Browser-agent test tasks | `Mac-HR/docs/qa/browser-agent-test-tasks-phase-a.md` |
 | Browser-agent test report (29 Nov) | `Mac-HR/docs/qa/browser-agent-test-report-2026-11-29.md` · `~/workspace/shiftly-macqhr/phase-a/BROWSER-AGENT-TEST-REPORT-2026-11-29.md` |
 | Platform privacy architecture design | `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` + `architecture-diagram.html` |
+| Phase C report | `Mac-HR/docs/qa/phase-c-report.md` · `~/workspace/shiftly-macqhr/phase-c/PHASE-C-REPORT.md` |
+| Phase D report | `Mac-HR/docs/qa/phase-d-report.md` · `~/workspace/shiftly-macqhr/phase-d/PHASE-D-REPORT.md` |
+| Phase E report | `Mac-HR/docs/qa/phase-e-report.md` · `~/workspace/shiftly-macqhr/phase-e/PHASE-E-REPORT.md` |
+| Phase E commands (verify + push) | `Mac-HR/PHASE-E-COMMANDS.txt` |
 | Local DB setup runbook | `Mac-HR/backend/LOCAL-DB-SETUP.txt` |
 | Safe migration commands | `Mac-HR/backend/COMMANDS-TO-RUN.txt` |
 | One-push commands | `Mac-HR/PUSH-EVERYTHING.txt` |
@@ -276,3 +287,5 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 ---
 
 *End of document. Prepared 29 Nov 2026 from verified sources: the PRD, the Phase A audit and fix reports, the frontend/seed test report, the browser-agent test report of 29 Nov 2026, the platform privacy design document, and Talha's own terminal outputs (migrate status, generate, seed, build, typecheck) shared in chat. Items marked ⏳/pending have not been done yet; nothing in this document claims otherwise.*
+
+*Updated 30 Nov 2026 (Phase E session): Phases B–D marked done/verified/pushed at `5f104f5d` from the 30 Nov green verify run and Talha's push confirmation; Phase E section added (§7 B–E checklist) from `docs/qa/phase-e-report.md`. Phase E is built but explicitly NOT yet verified or pushed — its status will change only on Talha's `PHASE-E-COMMANDS.txt` run.*
