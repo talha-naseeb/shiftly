@@ -5,6 +5,10 @@ import { ConfigService } from '@nestjs/config';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { configureApp } from './bootstrap/configure-app';
+import {
+  createSwaggerBasicAuthMiddleware,
+  resolveSwaggerPolicy,
+} from './bootstrap/swagger-auth';
 import { resolveCorsOrigins } from './config/cors';
 
 async function bootstrap() {
@@ -27,9 +31,24 @@ async function bootstrap() {
     credentials: false,
   });
 
-  // Setup Swagger OpenAPI interactive documentation (disabled in production unless explicitly enabled)
-  const swaggerEnabled =
-    environment !== 'production' || process.env.SWAGGER_ENABLED === 'true';
+  // Setup Swagger OpenAPI interactive documentation. Phase E (WS5): in
+  // production the docs need an explicit opt-in AND Basic-auth
+  // credentials (SWAGGER_USERNAME/SWAGGER_PASSWORD); an opt-in without
+  // credentials fails closed. See bootstrap/swagger-auth.ts.
+  const swaggerPolicy = resolveSwaggerPolicy(environment);
+  const swaggerEnabled = swaggerPolicy.enabled;
+  if (swaggerPolicy.reason) {
+    logger.warn(swaggerPolicy.reason);
+  }
+  if (swaggerEnabled && swaggerPolicy.requiresAuth) {
+    app.use(
+      ['/api/docs', '/api/docs-json', '/api/docs-yaml'],
+      createSwaggerBasicAuthMiddleware(
+        process.env.SWAGGER_USERNAME as string,
+        process.env.SWAGGER_PASSWORD as string,
+      ),
+    );
+  }
   if (swaggerEnabled) {
     const config = new DocumentBuilder()
       .setTitle('Shiftly Enterprise API')

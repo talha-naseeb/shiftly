@@ -13,6 +13,36 @@ export interface HttpRequestLogEntry {
   durationMs: number;
   clientIp: string;
   timestamp: string;
+  /** Phase E (WS5): severity derived from the status code. */
+  level: 'info' | 'warn' | 'error';
+}
+
+export function resolveHttpLogLevel(
+  statusCode: number,
+): HttpRequestLogEntry['level'] {
+  if (statusCode >= 500) return 'error';
+  if (statusCode >= 400) return 'warn';
+  return 'info';
+}
+
+/**
+ * Phase E (WS5): structured logging. The default 'human' format is the
+ * historical one-line console format, byte for byte. With
+ * LOG_FORMAT=json the same entry is emitted as one JSON object per line
+ * on stdout, ready for a log aggregator to parse.
+ */
+export function formatHttpLogLine(
+  entry: HttpRequestLogEntry,
+  format: string | undefined,
+): string {
+  if (format === 'json') {
+    return JSON.stringify({ context: 'HTTP', ...entry });
+  }
+  const icon = entry.statusCode >= 400 ? '⚠️' : '📡';
+  return (
+    `${icon} [reqId=${entry.requestId}] [${entry.method}] ${entry.path} ` +
+    `-> ${entry.statusCode} (${entry.durationMs}ms) [from ${entry.clientIp}]`
+  );
 }
 
 const MAX_RECENT_HTTP_LOGS = 200;
@@ -65,8 +95,7 @@ export class HttpLoggerMiddleware implements NestMiddleware {
       const clientIp = rawIp.replace(/[\r\n]/g, '').trim();
       const safeUrl = redactSensitiveUrl(originalUrl);
 
-      const icon = statusCode >= 400 ? '⚠️' : '📡';
-      recentHttpLogs.unshift({
+      const entry: HttpRequestLogEntry = {
         requestId,
         method,
         path: safeUrl,
@@ -74,13 +103,19 @@ export class HttpLoggerMiddleware implements NestMiddleware {
         durationMs: duration,
         clientIp,
         timestamp: new Date().toISOString(),
-      });
+        level: resolveHttpLogLevel(statusCode),
+      };
+      recentHttpLogs.unshift(entry);
       if (recentHttpLogs.length > MAX_RECENT_HTTP_LOGS) {
         recentHttpLogs.length = MAX_RECENT_HTTP_LOGS;
       }
-      this.logger.log(
-        `${icon} [reqId=${requestId}] [${method}] ${safeUrl} -> ${statusCode} (${duration}ms) [from ${clientIp}]`,
-      );
+      if (process.env.LOG_FORMAT === 'json') {
+        // Written raw so aggregators get one clean JSON object per line
+        // (the Nest logger would wrap it in its own text format).
+        process.stdout.write(`${formatHttpLogLine(entry, 'json')}\n`);
+      } else {
+        this.logger.log(formatHttpLogLine(entry, 'human'));
+      }
     });
 
     next();

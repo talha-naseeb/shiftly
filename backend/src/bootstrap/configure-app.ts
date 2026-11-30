@@ -3,6 +3,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
 import { HttpExceptionFilter } from '../common/filters/http-exception.filter';
+import { ErrorTrackingService } from '../common/services/error-tracking.service';
 
 export function configureApp(app: NestExpressApplication): void {
   app.setGlobalPrefix('api');
@@ -14,7 +15,17 @@ export function configureApp(app: NestExpressApplication): void {
       transformOptions: { enableImplicitConversion: true },
     }),
   );
-  app.useGlobalFilters(new HttpExceptionFilter());
+  // Phase E (WS5): 5xx errors are reported to the error tracker (a no-op
+  // unless SENTRY_DSN is configured). Resolved from the DI container so
+  // the filter and the app share one configured instance; if a minimal
+  // test module does not provide it, the filter simply runs untracked.
+  let errorTracking: ErrorTrackingService | undefined;
+  try {
+    errorTracking = app.get(ErrorTrackingService, { strict: false });
+  } catch {
+    errorTracking = undefined;
+  }
+  app.useGlobalFilters(new HttpExceptionFilter(errorTracking));
 
   app.useBodyParser('json', { limit: '100kb' });
   app.useBodyParser('urlencoded', { limit: '100kb', extended: true });

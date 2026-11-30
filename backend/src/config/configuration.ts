@@ -96,6 +96,17 @@ export interface AppConfig {
   sso: {
     enabled: boolean;
   };
+  // Phase E (WS5/WS6): observability + shared rate-limit storage.
+  observability: {
+    /** Sentry DSN; empty = error tracking disabled (no-op). */
+    sentryDsn: string;
+    /** 'json' for one-JSON-object-per-line request logs; anything else = human format. */
+    logFormat: string;
+  };
+  redis: {
+    /** REDIS_URL; empty = throttler uses in-process storage. */
+    url: string;
+  };
 }
 
 export default (): AppConfig => {
@@ -202,6 +213,13 @@ export default (): AppConfig => {
     },
     sso: {
       enabled: process.env.SSO_ENABLED === 'true',
+    },
+    observability: {
+      sentryDsn: process.env.SENTRY_DSN || '',
+      logFormat: process.env.LOG_FORMAT || 'human',
+    },
+    redis: {
+      url: process.env.REDIS_URL || '',
     },
   };
 };

@@ -7,10 +7,18 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { ErrorTrackingService } from '../services/error-tracking.service';
 
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  /**
+   * Phase E (WS5): the tracker is optional so the filter keeps working
+   * constructed bare (as in older tests); configure-app injects the
+   * real ErrorTrackingService, which itself is a no-op without a DSN.
+   */
+  constructor(private readonly errorTracking?: ErrorTrackingService) {}
 
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
@@ -67,6 +75,13 @@ export class HttpExceptionFilter implements ExceptionFilter {
         `[${request.method}] ${request.url} - Status ${status} - Error: ${JSON.stringify(message)}`,
         exception instanceof Error ? exception.stack : undefined,
       );
+      this.errorTracking?.captureException(exception, {
+        requestId: (request as any).requestId ?? null,
+        method: request.method,
+        path: request.url,
+        statusCode: status,
+        userId: (request as any).user?.id ?? null,
+      });
     } else {
       this.logger.warn(
         `[${request.method}] ${request.url} - Status ${status} - Message: ${JSON.stringify(message)}`,
