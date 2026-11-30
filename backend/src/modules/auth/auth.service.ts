@@ -26,6 +26,7 @@ import { createPublicKey, randomBytes, verify as verifySignature } from 'crypto'
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 import { LoginDto, RegisterDto, SsoLoginDto } from './dto/login.dto';
 import {
   ChangePasswordDto,
@@ -75,6 +76,7 @@ export class AuthService {
     private audit: AuditService,
     @Inject(forwardRef(() => WorkspacesService))
     private workspacesService: WorkspacesService,
+    private queue: OutboxQueueService,
   ) {}
 
   async register(dto: RegisterDto, meta: RequestMeta = {}) {
@@ -590,19 +592,15 @@ export class AuthService {
       );
 
       try {
-        await (this.prisma as any).integrationOutboxEvent?.create({
-          data: {
-            provider: 'OUTLOOK',
-            eventType: 'AUTH_PASSWORD_RESET_EMAIL',
-            idempotencyKey: `pwd-reset-${user.id}-${Date.now()}`,
-            status: 'DELIVERED',
-            attempts: 1,
-            externalId: `mail-pwd-reset-${user.id}`,
-            payloadJson: {
-              to: user.email,
-              subject: 'Shiftly Password Reset Request',
-              expiresInMinutes: 15,
-            },
+        await this.queue.enqueue({
+          idempotencyKey: `EMAIL:PWD_RESET:${user.id}:${resetToken.slice(-12)}`,
+          provider: 'EMAIL',
+          eventType: 'AUTH_PASSWORD_RESET_EMAIL',
+          resourceId: user.id,
+          payloadJson: {
+            to: user.email,
+            subject: 'Shiftly Password Reset Request',
+            expiresInMinutes: 15,
           },
         });
         await (this.prisma as any).notification?.create({
@@ -624,7 +622,7 @@ export class AuthService {
         actorUserId: user.id,
         action: 'AUTH_FORGOT_PASSWORD_REQUESTED',
         resource: 'User',
-        details: { email: user.email, emailDispatched: true },
+        details: { email: user.email, emailQueued: true },
         ipAddress: meta.ipAddress,
       });
 

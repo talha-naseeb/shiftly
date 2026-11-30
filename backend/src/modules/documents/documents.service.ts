@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { CreateNotificationDto } from '../notifications/dto/notifications.dto';
 import {
   UploadDocumentDto,
   VerifyDocumentDto,
@@ -382,26 +383,10 @@ export class DocumentsService {
       daysUntilExpiry: number | null;
     }> = [];
 
-    for (const doc of expiring) {
+    const batch: CreateNotificationDto[] = expiring.map((doc) => {
       const statusLabel = doc.isExpired
         ? 'has expired'
         : `expires in ${doc.daysUntilExpiry} day(s) on ${doc.expiryDateIso}`;
-
-      await this.notifications
-        ?.createNotification({
-          userId: doc.userId,
-          actorId: actorUserId,
-          type: NotificationType.SYSTEM,
-          title: `Document Expiry Reminder: ${doc.title}`,
-          titleAr: `تذكير بانتهاء صلاحية المستند: ${doc.title}`,
-          body: `Your ${doc.title} (${doc.documentType}) ${statusLabel}. Please upload a renewed copy in your Document Vault.`,
-          dataJson: {
-            documentId: doc.id,
-            documentType: doc.documentType,
-            expiryDateIso: doc.expiryDateIso,
-          },
-        })
-        .catch(() => undefined);
 
       notified.push({
         documentId: doc.id,
@@ -410,7 +395,23 @@ export class DocumentsService {
         expiryDateIso: doc.expiryDateIso,
         daysUntilExpiry: doc.daysUntilExpiry,
       });
-    }
+
+      return {
+        userId: doc.userId,
+        actorId: actorUserId,
+        type: NotificationType.SYSTEM,
+        title: `Document Expiry Reminder: ${doc.title}`,
+        titleAr: `تذكير بانتهاء صلاحية المستند: ${doc.title}`,
+        body: `Your ${doc.title} (${doc.documentType}) ${statusLabel}. Please upload a renewed copy in your Document Vault.`,
+        dataJson: {
+          documentId: doc.id,
+          documentType: doc.documentType,
+          expiryDateIso: doc.expiryDateIso,
+        },
+      };
+    });
+
+    await this.notifications?.createNotifications?.(batch);
 
     await this.audit?.record({
       actorUserId: actorUserId ?? null,

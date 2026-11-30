@@ -61,6 +61,21 @@ export interface AppConfig {
     signatureWindowSeconds: number;
     offlineSyncWindowHours: number;
   };
+  queue: {
+    workerEnabled: boolean;
+    pollIntervalMs: number;
+    batchSize: number;
+    maxAttempts: number;
+    backoffBaseMs: number;
+    staleLockMs: number;
+  };
+  email: {
+    // Phase C: outbound mail transport for the EMAIL outbox handler. Empty means
+    // "no transport configured" — the handler then throws so the row backs off and
+    // lands in DEAD instead of pretending the mail was sent.
+    webhookUrl: string;
+    from: string;
+  };
   saudiLabor: {
     gosiEmployeeRate: number;
     gosiEmployerRate: number;
@@ -128,6 +143,23 @@ export default (): AppConfig => {
         process.env.MAX_ALLOWED_NTP_DRIFT_MINUTES || '5',
       ),
       trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    },
+    // Phase C: the outbox queue is drained by an in-process worker. Tests drive it
+    // explicitly, so the loop stays off unless a caller asks for it.
+    queue: {
+      workerEnabled:
+        process.env.QUEUE_WORKER_ENABLED !== undefined
+          ? ['true', '1', 'yes'].includes(process.env.QUEUE_WORKER_ENABLED.toLowerCase())
+          : environment !== 'test',
+      pollIntervalMs: parseInt(process.env.QUEUE_POLL_INTERVAL_MS || '5000', 10),
+      batchSize: parseInt(process.env.QUEUE_BATCH_SIZE || '25', 10),
+      maxAttempts: parseInt(process.env.QUEUE_MAX_ATTEMPTS || '5', 10),
+      backoffBaseMs: parseInt(process.env.QUEUE_BACKOFF_BASE_MS || '30000', 10),
+      staleLockMs: parseInt(process.env.QUEUE_STALE_LOCK_MS || '300000', 10),
+    },
+    email: {
+      webhookUrl: process.env.EMAIL_WEBHOOK_URL || '',
+      from: process.env.EMAIL_FROM || 'no-reply@shiftly.app',
     },
     // Phase B: device enrolment secrets are stored encrypted with this KEK, and a
     // punch signature is only accepted inside the skew window.

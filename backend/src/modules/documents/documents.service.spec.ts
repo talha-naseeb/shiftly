@@ -31,7 +31,10 @@ describe('DocumentsService (Phase 12 — M11.5 Personal Document Vault)', () => 
       },
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
-    notifications = { createNotification: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      createNotification: jest.fn().mockResolvedValue(undefined),
+      createNotifications: jest.fn().mockResolvedValue([]),
+    };
 
     service = new DocumentsService(prisma, audit, notifications);
   });

@@ -1,6 +1,6 @@
 import React, { useId } from 'react';
 import { Calculator, PlugZap, RefreshCw, ShieldAlert } from 'lucide-react';
-import { IntegrationConfigItem } from '../../api/client';
+import { IntegrationConfigItem, OutboxJobRecord, OutboxQueueStats } from '../../api/client';
 import { EosbResult, PayrollAnomalyReport } from '../../api/copilotApi';
 import { PayrollRunRecord } from '../../api/client';
 import { Badge } from '../ui/Badge';
@@ -12,6 +12,11 @@ import { cn } from '../ui/cn';
 interface PayrollToolsSectionProps {
   isArabic: boolean;
   integrations: IntegrationConfigItem[];
+  failedJobs: OutboxJobRecord[];
+  queueStats: OutboxQueueStats | null;
+  drainingQueue: boolean;
+  onDrainQueue: () => Promise<void>;
+  onReplayJob: (jobId: string) => Promise<void>;
   onRetryOutbox: () => Promise<void>;
   onToggleProvider: (provider: 'TEAMS' | 'OUTLOOK' | 'ENTRA_SSO', enabled: boolean) => Promise<void>;
   onTestProvider: (provider: 'TEAMS' | 'OUTLOOK' | 'ENTRA_SSO') => Promise<void>;
@@ -37,6 +42,11 @@ interface PayrollToolsSectionProps {
 export const PayrollToolsSection: React.FC<PayrollToolsSectionProps> = ({
   isArabic,
   integrations,
+  failedJobs,
+  queueStats,
+  drainingQueue,
+  onDrainQueue,
+  onReplayJob,
   onRetryOutbox,
   onToggleProvider,
   onTestProvider,
@@ -141,6 +151,81 @@ export const PayrollToolsSection: React.FC<PayrollToolsSectionProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+
+            <div className="mt-6 border-t border-line pt-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-ink-primary">
+                    {isArabic ? 'طابور التسليم والمهام الفاشلة' : 'Outbound Delivery Queue'}
+                  </h3>
+                  <p className="text-xs text-ink-secondary mt-1">
+                    {isArabic
+                      ? `قيد الانتظار ${queueStats?.pending ?? 0} · قيد التنفيذ ${queueStats?.running ?? 0} · مسلّمة ${queueStats?.delivered ?? 0} · فاشلة ${queueStats?.failed ?? 0} · متوقفة ${queueStats?.dead ?? 0}`
+                      : `Pending ${queueStats?.pending ?? 0} · Running ${queueStats?.running ?? 0} · Delivered ${queueStats?.delivered ?? 0} · Failed ${queueStats?.failed ?? 0} · Dead ${queueStats?.dead ?? 0}`}
+                  </p>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={drainingQueue}
+                  onClick={() => void onDrainQueue()}
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  {isArabic ? 'تشغيل الطابور الآن' : 'Run Queue Now'}
+                </Button>
+              </div>
+
+              {failedJobs.length === 0 ? (
+                <p className="rounded-xl border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-200">
+                  {isArabic
+                    ? 'لا توجد مهام فاشلة أو متوقفة.'
+                    : 'No failed or dead-lettered jobs.'}
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {failedJobs.map((job) => (
+                    <div
+                      key={job.id}
+                      className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-surface-subtle p-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-bold text-xs text-ink-primary">
+                            {job.provider} · {job.eventType}
+                          </span>
+                          <Badge tone={job.status === 'DEAD' ? 'danger' : 'warning'}>
+                            {job.status === 'DEAD'
+                              ? isArabic
+                                ? 'متوقفة'
+                                : 'DEAD'
+                              : isArabic
+                                ? 'فاشلة'
+                                : 'FAILED'}
+                          </Badge>
+                          <span className="text-[11px] text-ink-secondary tabular-nums">
+                            {job.attempts}/{job.maxAttempts}
+                          </span>
+                        </div>
+                        <p className="text-xs text-ink-secondary break-words">
+                          {job.lastError || (isArabic ? 'لا يوجد سبب مسجّل.' : 'No error recorded.')}
+                        </p>
+                        <p className="text-[11px] text-ink-secondary tabular-nums">
+                          {isArabic ? 'المحاولة التالية:' : 'Next retry:'}{' '}
+                          {new Date(job.runAt).toLocaleString(isArabic ? 'ar-SA' : 'en-US')}
+                        </p>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void onReplayJob(job.id)}
+                      >
+                        {isArabic ? 'إعادة المهمة' : 'Replay Job'}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>

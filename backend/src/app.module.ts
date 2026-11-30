@@ -18,6 +18,7 @@ import { ClaimsModule } from './modules/claims/claims.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 import { CopilotModule } from './modules/copilot/copilot.module';
+import { QueueModule } from './modules/queue/queue.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { CommonModule } from './common/common.module';
@@ -38,6 +39,7 @@ import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware
     }),
     DatabaseModule,
     CommonModule,
+    QueueModule,
     AuthModule,
     BranchesModule,
     AttendanceModule,
