@@ -33,6 +33,8 @@ const mockLockPayrollRunApi = vi.fn();
 const mockFetchIntegrationConfigs = vi.fn();
 const mockFetchAdminClaims = vi.fn();
 const mockFetchAdminDocuments = vi.fn();
+const mockFetchFailedOutboxJobs = vi.fn();
+const mockFetchOutboxQueueStats = vi.fn();
 const mockFetchAttendanceExceptions = vi.fn();
 const mockFetchPendingRemoteRequests = vi.fn();
 const mockFetchAuditLogs = vi.fn();
@@ -83,6 +85,8 @@ vi.mock('../api/client', async () => {
     fetchIntegrationConfigs: (...args: unknown[]) => mockFetchIntegrationConfigs(...args),
     fetchAdminClaims: (...args: unknown[]) => mockFetchAdminClaims(...args),
     fetchAdminDocuments: (...args: unknown[]) => mockFetchAdminDocuments(...args),
+    fetchFailedOutboxJobs: (...args: unknown[]) => mockFetchFailedOutboxJobs(...args),
+    fetchOutboxQueueStats: (...args: unknown[]) => mockFetchOutboxQueueStats(...args),
     fetchAttendanceExceptions: (...args: unknown[]) => mockFetchAttendanceExceptions(...args),
     fetchPendingRemoteRequests: (...args: unknown[]) => mockFetchPendingRemoteRequests(...args),
     fetchAuditLogs: (...args: unknown[]) => mockFetchAuditLogs(...args),
@@ -186,6 +190,8 @@ describe('Web Admin UI state guards', () => {
     mockFetchIntegrationConfigs.mockResolvedValue({ configs: [], outboxSummary: [] });
     mockFetchAdminClaims.mockResolvedValue([]);
     mockFetchAdminDocuments.mockResolvedValue([]);
+    mockFetchFailedOutboxJobs.mockResolvedValue([]);
+    mockFetchOutboxQueueStats.mockResolvedValue(null);
     mockFetchAttendanceExceptions.mockResolvedValue([]);
     mockFetchPendingRemoteRequests.mockResolvedValue([]);
   });

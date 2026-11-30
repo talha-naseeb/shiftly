@@ -781,6 +781,71 @@ export async function retryFailedIntegrations(): Promise<{
   }
 }
 
+export interface OutboxJobRecord {
+  id: string;
+  provider: 'TEAMS' | 'OUTLOOK' | 'ENTRA_SSO' | 'EMAIL' | 'PUSH';
+  eventType: string;
+  resourceId: string;
+  status: 'PENDING' | 'RUNNING' | 'DELIVERED' | 'FAILED' | 'DEAD' | 'CANCELLED';
+  attempts: number;
+  maxAttempts: number;
+  runAt: string;
+  lockedAt?: string | null;
+  lastError?: string | null;
+  deliveredAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutboxQueueStats {
+  pending: number;
+  running: number;
+  delivered: number;
+  failed: number;
+  dead: number;
+}
+
+export async function fetchFailedOutboxJobs(): Promise<OutboxJobRecord[]> {
+  try {
+    const { data } = await apiClient.get<OutboxJobRecord[]>('/queue/jobs');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function fetchOutboxQueueStats(): Promise<OutboxQueueStats> {
+  try {
+    const { data } = await apiClient.get<OutboxQueueStats>('/queue/stats');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function replayOutboxJob(id: string): Promise<OutboxJobRecord> {
+  try {
+    const { data } = await apiClient.post<OutboxJobRecord>(`/queue/jobs/${id}/replay`);
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function drainOutboxQueue(): Promise<{
+  released: number;
+  claimed: number;
+  delivered: number;
+  failed: number;
+}> {
+  try {
+    const { data } = await apiClient.post('/queue/drain');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
 export interface AdminClaimRecord {
   id: string;
   userId: string;

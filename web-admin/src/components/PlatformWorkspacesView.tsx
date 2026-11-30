@@ -3,11 +3,13 @@ import { Building2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminWorkspaceSummary, UserSession } from '../api/adminSession';
 import { ApiError } from '../api/client';
 import {
+  createPlatformWorkspace,
   fetchPlatformWorkspaces,
   PlatformWorkspaceRecord,
   PlatformWorkspaceStatus,
   updatePlatformWorkspace,
 } from '../api/workspacesApi';
+import { TemporaryPasswordModal } from './TemporaryPasswordModal';
 import { Badge, BadgeTone } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Card, CardContent } from './ui/Card';
@@ -24,6 +26,8 @@ interface PlatformWorkspacesViewProps {
 }
 
 const STATUSES: PlatformWorkspaceStatus[] = ['ACTIVE', 'SUSPENDED', 'ARCHIVED'];
+
+const BUSINESS_PLANS = PLANS.filter((p) => p.startsWith('BUSINESS') || p === 'ENTERPRISE');
 
 function tenantStatusTone(status: PlatformWorkspaceStatus): BadgeTone {
   if (status === 'ACTIVE') return 'success';
@@ -47,6 +51,19 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<{ text: string } | null>(null);
+  const [createForm, setCreateForm] = useState({
+    name: '',
+    nameAr: '',
+    ownerEmail: '',
+    ownerName: '',
+    planCode: 'BUSINESS_STARTER' as AdminWorkspaceSummary['planCode'],
+    seatsPurchased: '',
+  });
+  const [creating, setCreating] = useState(false);
+  const [createdPassword, setCreatedPassword] = useState<{
+    password: string;
+    ownerName: string;
+  } | null>(null);
   const toast = useToast();
   // Action outcomes float as toasts; only the loader failure stays inline in the
   // section it affects.
@@ -154,6 +171,60 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     }
   };
 
+  const handleCreate = async () => {
+    if (!createForm.name.trim() || !createForm.ownerEmail.trim()) {
+      notifyAction({
+        type: 'err',
+        text: isArabic
+          ? 'اسم الشركة وبريد مسؤول العميل مطلوبان.'
+          : 'Business name and client admin email are required.',
+      });
+      return;
+    }
+    setCreating(true);
+    try {
+      const parsedSeats = Number(createForm.seatsPurchased);
+      const result = await createPlatformWorkspace({
+        name: createForm.name.trim(),
+        ...(createForm.nameAr.trim() ? { nameAr: createForm.nameAr.trim() } : {}),
+        ownerEmail: createForm.ownerEmail.trim(),
+        ...(createForm.ownerName.trim() ? { ownerName: createForm.ownerName.trim() } : {}),
+        planCode: createForm.planCode,
+        ...(Number.isFinite(parsedSeats) && parsedSeats > 0
+          ? { seatsPurchased: parsedSeats }
+          : {}),
+      });
+      notifyAction({
+        type: 'ok',
+        text: isArabic
+          ? `تم إنشاء ${result.workspace.name} وتعيين ${result.owner.email} مالكاً.`
+          : `Created ${result.workspace.name} — ${result.owner.email} is the owner.`,
+      });
+      setCreateForm({
+        name: '',
+        nameAr: '',
+        ownerEmail: '',
+        ownerName: '',
+        planCode: 'BUSINESS_STARTER',
+        seatsPurchased: '',
+      });
+      await loadTenants();
+      if (result.accountCreated && result.temporaryPassword) {
+        setCreatedPassword({
+          password: result.temporaryPassword,
+          ownerName: result.owner.fullName,
+        });
+      }
+    } catch (error) {
+      notifyAction({
+        type: 'err',
+        text: error instanceof ApiError ? error.message : 'Failed to create tenant.',
+      });
+    } finally {
+      setCreating(false);
+    }
+  };
+
   const activeCount = tenants.filter((t) => t.status === 'ACTIVE').length;
   const inactiveCount = tenants.filter((t) => t.status !== 'ACTIVE').length;
   const totalUsedSeats = tenants.reduce((sum, t) => sum + t.seats.usedSeats, 0);
@@ -219,6 +290,109 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
           </p>
         </Card>
       </div>
+
+      <Card>
+        <CardContent className="space-y-4">
+          <div className="flex items-center gap-2">
+            <Building2 size={16} className="text-brand-600 dark:text-brand-400" aria-hidden="true" />
+            <h3 className="text-sm font-bold text-ink-primary">
+              {isArabic ? 'إضافة شركة جديدة' : 'Onboard a New Business'}
+            </h3>
+          </div>
+          <p className="text-xs text-ink-muted">
+            {isArabic
+              ? 'ينشئ مساحة العمل وحساب مسؤول العميل فقط — لا تتم إضافتك عضواً في مساحة العميل ولا ترى بيانات موظفيه.'
+              : 'Creates the workspace and the client admin account only — you are not added as a member and never see the client’s employee data.'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <input
+              type="text"
+              aria-label={isArabic ? 'اسم الشركة' : 'Business name'}
+              value={createForm.name}
+              onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder={isArabic ? 'اسم الشركة *' : 'Business name *'}
+              className={inputClassName}
+            />
+            <input
+              type="text"
+              aria-label={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
+              value={createForm.nameAr}
+              onChange={(e) => setCreateForm((f) => ({ ...f, nameAr: e.target.value }))}
+              placeholder={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
+              className={inputClassName}
+            />
+            <input
+              type="email"
+              aria-label={isArabic ? 'بريد مسؤول العميل' : 'Client admin email'}
+              value={createForm.ownerEmail}
+              onChange={(e) => setCreateForm((f) => ({ ...f, ownerEmail: e.target.value }))}
+              placeholder={isArabic ? 'بريد مسؤول العميل *' : 'Client admin email *'}
+              className={inputClassName}
+            />
+            <input
+              type="text"
+              aria-label={isArabic ? 'اسم مسؤول العميل' : 'Client admin name'}
+              value={createForm.ownerName}
+              onChange={(e) => setCreateForm((f) => ({ ...f, ownerName: e.target.value }))}
+              placeholder={isArabic ? 'اسم مسؤول العميل' : 'Client admin name'}
+              className={inputClassName}
+            />
+            <select
+              aria-label={isArabic ? 'الخطة' : 'Plan'}
+              value={createForm.planCode}
+              onChange={(e) =>
+                setCreateForm((f) => ({
+                  ...f,
+                  planCode: e.target.value as AdminWorkspaceSummary['planCode'],
+                }))
+              }
+              className={selectClassName}
+            >
+              {BUSINESS_PLANS.map((p) => (
+                <option key={p} value={p}>
+                  {PLAN_LABELS[p] || p}
+                </option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min={1}
+              aria-label={isArabic ? 'المقاعد المشتراة' : 'Seats purchased'}
+              value={createForm.seatsPurchased}
+              onChange={(e) => setCreateForm((f) => ({ ...f, seatsPurchased: e.target.value }))}
+              placeholder={isArabic ? 'المقاعد (اختياري)' : 'Seats (optional)'}
+              className={inputClassName}
+            />
+          </div>
+          <div className="flex justify-end">
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void handleCreate()}
+              disabled={creating}
+            >
+              <span>
+                {creating
+                  ? isArabic
+                    ? 'جاري الإنشاء...'
+                    : 'Creating...'
+                  : isArabic
+                    ? 'إنشاء الشركة'
+                    : 'Create Business'}
+              </span>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      {createdPassword && (
+        <TemporaryPasswordModal
+          password={createdPassword.password}
+          employeeName={createdPassword.ownerName}
+          isArabic={isArabic}
+          onClose={() => setCreatedPassword(null)}
+        />
+      )}
 
       <Card>
         <CardContent className="space-y-4">

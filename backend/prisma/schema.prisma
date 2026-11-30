@@ -900,12 +900,19 @@ enum IntegrationProvider {
   TEAMS
   OUTLOOK
   ENTRA_SSO
+  // Phase C: the outbox table is the generic durable queue, so the two outbound
+  // channels that were previously faked as instantly-delivered emails are now
+  // first-class providers with real retry state.
+  EMAIL
+  PUSH
 }
 
 enum IntegrationEventStatus {
   PENDING
+  RUNNING
   DELIVERED
   FAILED
+  DEAD
   CANCELLED
 }
 
@@ -933,9 +940,19 @@ model IntegrationOutboxEvent {
   provider          IntegrationProvider
   eventType         String
   resourceId        String
+  // Tenant attribution for the admin outbox views (Phase D). Filled from the
+  // payload's workspaceId by a database trigger (see the
+  // 20261130120000_outbox_workspace_scope migration); NULL rows predate
+  // attribution and stay visible to the platform operator only.
+  workspaceId       String?
+  workspace         Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   payloadJson       Json
   status            IntegrationEventStatus @default(PENDING)
   attempts          Int                    @default(0)
+  // Retry backoff gate: the worker only claims rows whose runAt has passed.
+  runAt             DateTime               @default(now())
+  lockedAt          DateTime?
+  maxAttempts       Int                    @default(5)
   externalMessageId String?
   lastError         String?
   deliveredAt       DateTime?
@@ -943,7 +960,9 @@ model IntegrationOutboxEvent {
   updatedAt         DateTime               @updatedAt
 
   @@index([provider, status])
+  @@index([status, runAt])
   @@index([resourceId])
+  @@index([workspaceId, status])
 }
 
 enum ClaimCategory {
@@ -1175,6 +1194,7 @@ model Workspace {
   companyHolidays     CompanyHoliday[]
   reimbursementPolicies ReimbursementPolicy[]
   integrationConfigs  IntegrationConfig[]
+  integrationOutboxEvents IntegrationOutboxEvent[]
   shifts              Shift[]
   shiftAssignments    ShiftAssignment[]
   onboardingTasks     OnboardingTask[]

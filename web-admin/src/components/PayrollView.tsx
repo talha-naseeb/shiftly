@@ -13,13 +13,19 @@ import {
   decideAdminClaim,
   fetchAdminClaims,
   fetchAdminDocuments,
+  drainOutboxQueue,
+  fetchFailedOutboxJobs,
   fetchIntegrationConfigs,
+  fetchOutboxQueueStats,
   fetchPayrollRuns,
   IntegrationConfigItem,
   lockPayrollRunApi,
   PayrollRunRecord,
+  OutboxJobRecord,
+  OutboxQueueStats,
   PayrollSummary,
   preparePayrollRunApi,
+  replayOutboxJob,
   retryFailedIntegrations,
   reviewPayrollRunApi,
   sendDocumentExpiryReminders,
@@ -74,6 +80,9 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
   const [activeSection, setActiveSection] = useState<PayrollSectionFilter>('ALL');
   const [runs, setRuns] = useState<PayrollRunRecord[]>([]);
   const [integrations, setIntegrations] = useState<IntegrationConfigItem[]>([]);
+  const [failedJobs, setFailedJobs] = useState<OutboxJobRecord[]>([]);
+  const [queueStats, setQueueStats] = useState<OutboxQueueStats | null>(null);
+  const [drainingQueue, setDrainingQueue] = useState(false);
   const [claims, setClaims] = useState<AdminClaimRecord[]>([]);
   const [documents, setDocuments] = useState<AdminDocumentRecord[]>([]);
   // Action outcomes float as toasts: the old inline banner rendered below the
@@ -109,7 +118,7 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
 
   const loadPhase11Data = async () => {
     const seq = ++runsSeqRef.current;
-    const [runList, intData, claimList, docList] = await Promise.all([
+    const [runList, intData, claimList, docList, failed, stats] = await Promise.all([
       fetchPayrollRuns().catch(() => null),
       fetchIntegrationConfigs().catch(() => ({
         configs: [] as IntegrationConfigItem[],
@@ -117,6 +126,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       })),
       fetchAdminClaims().catch(() => [] as AdminClaimRecord[]),
       fetchAdminDocuments().catch(() => [] as AdminDocumentRecord[]),
+      fetchFailedOutboxJobs().catch(() => [] as OutboxJobRecord[]),
+      fetchOutboxQueueStats().catch(() => null),
     ]);
     if (runsSeqRef.current !== seq) return;
     if (Array.isArray(runList)) {
@@ -125,6 +136,8 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
     setIntegrations(intData.configs || []);
     setClaims(claimList);
     setDocuments(docList);
+    setFailedJobs(failed);
+    setQueueStats(stats);
   };
 
   useEffect(() => {
@@ -276,6 +289,43 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
       notifyStatus({
         tone: 'error',
         message: err?.message || 'Retry failed.',
+      });
+    }
+  };
+
+  const handleDrainQueue = async () => {
+    setDrainingQueue(true);
+    try {
+      const res = await drainOutboxQueue();
+      notifyStatus({
+        tone: 'success',
+        message: isArabic
+          ? `تمت معالجة ${res.delivered} مهمة؛ ${res.failed} بانتظار إعادة المحاولة.`
+          : `Delivered ${res.delivered} job(s); ${res.failed} remain for retry.`,
+      });
+      await loadPhase11Data();
+    } catch (err: any) {
+      notifyStatus({
+        tone: 'error',
+        message: err?.message || (isArabic ? 'تعذر تشغيل الطابور.' : 'Queue drain failed.'),
+      });
+    } finally {
+      setDrainingQueue(false);
+    }
+  };
+
+  const handleReplayJob = async (jobId: string) => {
+    try {
+      await replayOutboxJob(jobId);
+      notifyStatus({
+        tone: 'success',
+        message: isArabic ? 'تمت إعادة المهمة إلى الطابور.' : 'Job requeued for delivery.',
+      });
+      await loadPhase11Data();
+    } catch (err: any) {
+      notifyStatus({
+        tone: 'error',
+        message: err?.message || (isArabic ? 'تعذرت إعادة المهمة.' : 'Job replay failed.'),
       });
     }
   };
@@ -719,6 +769,11 @@ export const PayrollView: React.FC<PayrollViewProps> = ({
         <PayrollToolsSection
           isArabic={isArabic}
           integrations={integrations}
+          failedJobs={failedJobs}
+          queueStats={queueStats}
+          drainingQueue={drainingQueue}
+          onDrainQueue={handleDrainQueue}
+          onReplayJob={handleReplayJob}
           onRetryOutbox={handleRetryOutbox}
           onToggleProvider={handleToggleProvider}
           onTestProvider={handleTestProvider}

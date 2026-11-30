@@ -472,6 +472,37 @@ export async function fetchPlatformWorkspaces(
   }
 }
 
+export interface PlatformCreateWorkspaceResult {
+  workspace: { id: string; name: string; slug: string };
+  owner: { id: string; email: string; fullName: string };
+  accountCreated: boolean;
+  temporaryPassword?: string;
+}
+
+/**
+ * Phase D onboarding: the platform operator creates the client business and
+ * the client admin's OWNER account. The operator is NOT made a member of the
+ * client workspace (platform privacy rule).
+ */
+export async function createPlatformWorkspace(payload: {
+  name: string;
+  nameAr?: string;
+  ownerEmail: string;
+  ownerName?: string;
+  planCode?: AdminWorkspaceSummary['planCode'];
+  seatsPurchased?: number;
+}): Promise<PlatformCreateWorkspaceResult> {
+  try {
+    const { data } = await apiClient.post<PlatformCreateWorkspaceResult>(
+      '/platform/workspaces',
+      payload,
+    );
+    return data;
+  } catch (error) {
+    throw new ApiError(getWorkspaceApiError(error));
+  }
+}
+
 export async function updatePlatformWorkspace(
   workspaceId: string,
   payload: {

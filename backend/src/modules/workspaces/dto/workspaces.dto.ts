@@ -64,6 +64,23 @@ export class CreateWorkspaceDto {
   @IsOptional()
   @IsEnum(LeaveApprovalPolicy)
   leaveApprovalPolicy?: LeaveApprovalPolicy;
+
+  @ApiPropertyOptional({
+    example: 'owner@client-company.com',
+    description:
+      'BUSINESS only: email of the client admin who will own the new workspace. ' +
+      'When supplied, the workspace is created for that client (their account + OWNER ' +
+      'membership) and the platform operator receives NO membership in it.',
+  })
+  @IsOptional()
+  @IsEmail()
+  ownerEmail?: string;
+
+  @ApiPropertyOptional({ example: 'Sara Alotaibi', description: 'Display name for the client admin account' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  ownerName?: string;
 }
 
 export class ConvertToBusinessDto {
@@ -266,6 +283,66 @@ export class UpsertSsoGroupMappingsDto {
   @ValidateNested({ each: true })
   @Type(() => SsoGroupMappingItemDto)
   mappings: SsoGroupMappingItemDto[];
+}
+
+export class PlatformCreateWorkspaceDto {
+  @ApiProperty({ example: 'Acme Trading Co.' })
+  @IsString()
+  @MinLength(2)
+  name: string;
+
+  @ApiPropertyOptional({ example: 'شركة أكمي للتجارة' })
+  @IsOptional()
+  @IsString()
+  nameAr?: string;
+
+  @ApiPropertyOptional({ example: 'SA' })
+  @IsOptional()
+  @IsString()
+  country?: string;
+
+  @ApiPropertyOptional({ example: 'Asia/Riyadh' })
+  @IsOptional()
+  @IsString()
+  timezone?: string;
+
+  @ApiPropertyOptional({ example: 'SAR' })
+  @IsOptional()
+  @IsString()
+  currency?: string;
+
+  @ApiPropertyOptional({ enum: WorkspacePlanCode, default: WorkspacePlanCode.BUSINESS_STARTER })
+  @IsOptional()
+  @IsEnum(WorkspacePlanCode)
+  planCode?: WorkspacePlanCode;
+
+  @ApiPropertyOptional({ example: 25, description: 'Seat cap override; defaults to the plan entitlement' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  seatsPurchased?: number;
+
+  @ApiPropertyOptional({ enum: LeaveApprovalPolicy })
+  @IsOptional()
+  @IsEnum(LeaveApprovalPolicy)
+  leaveApprovalPolicy?: LeaveApprovalPolicy;
+
+  @ApiProperty({
+    example: 'owner@client-company.com',
+    description:
+      'Email of the client admin who becomes the workspace OWNER. An account is created ' +
+      'for them if none exists (one-time temporary password, forced change on first login). ' +
+      'The platform operator is never added as a member.',
+  })
+  @IsEmail()
+  ownerEmail: string;
+
+  @ApiPropertyOptional({ example: 'Sara Alotaibi', description: 'Display name for the client admin account' })
+  @IsOptional()
+  @IsString()
+  @MinLength(2)
+  ownerName?: string;
 }
 
 export class PlatformUpdateWorkspaceDto {

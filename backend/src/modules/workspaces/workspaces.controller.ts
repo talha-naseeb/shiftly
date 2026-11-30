@@ -57,7 +57,10 @@ export class WorkspacesController {
 
   @Post()
   @UseGuards(PlatformAdminGuard)
-  @ApiOperation({ summary: 'Create a new PERSONAL or BUSINESS workspace' })
+  @ApiOperation({
+    summary:
+      'Create a new PERSONAL or BUSINESS workspace. With ownerEmail on a BUSINESS create, the workspace is onboarded to that client admin instead (operator gets no membership)',
+  })
   createWorkspace(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWorkspaceDto) {
     return this.workspacesService.createWorkspace(user.id, dto);
   }

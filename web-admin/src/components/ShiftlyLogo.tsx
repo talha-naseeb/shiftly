@@ -42,7 +42,7 @@ export const ShiftlyLogo: React.FC<ShiftlyLogoProps> = ({
       <div
         className={cn(
           badgeSize,
-          'flex items-center justify-center flex-shrink-0 bg-[#0B1F24] ring-1 ring-inset ring-white/10',
+          'flex items-center justify-center flex-shrink-0 bg-[#06231B] ring-1 ring-inset ring-white/10',
         )}
       >
         <svg

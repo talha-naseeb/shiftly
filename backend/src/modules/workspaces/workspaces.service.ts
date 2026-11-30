@@ -13,14 +13,18 @@ import {
   Prisma,
   SessionRevokeReason,
   SsoConnectionStatus,
+  UserRole,
   Workspace,
   WorkspacePlanCode,
   WorkspaceStatus,
   WorkspaceType,
 } from '@prisma/client';
+import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
+import { generateTemporaryPassword } from '../employees/credentials.util';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 import {
   getEntitlementsForPlan,
   mapMembershipRoleToUserRole,
@@ -32,6 +36,7 @@ import {
   ConvertToBusinessDto,
   CreateInviteDto,
   CreateWorkspaceDto,
+  PlatformCreateWorkspaceDto,
   PlatformUpdateWorkspaceDto,
   UpdateMemberDto,
   UpdateWorkspaceDto,
@@ -57,6 +62,7 @@ export class WorkspacesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly queue: OutboxQueueService,
   ) {}
 
   private hashInviteToken(rawToken: string): string {
@@ -480,6 +486,25 @@ export class WorkspacesService {
       throw new NotFoundException('User not found.');
     }
 
+    // Platform onboarding (privacy design §5): a BUSINESS workspace created
+    // with a client admin email belongs to that client from the first second.
+    // The operator creates the business + the client's OWNER account and gets
+    // NO membership of their own, so client employee/salary data stays
+    // unreachable from the platform plane.
+    if (dto.type === WorkspaceType.BUSINESS && dto.ownerEmail?.trim()) {
+      return this.createClientWorkspace(userId, {
+        name: dto.name,
+        nameAr: dto.nameAr,
+        country: dto.country,
+        timezone: dto.timezone,
+        currency: dto.currency,
+        planCode: dto.planCode,
+        leaveApprovalPolicy: dto.leaveApprovalPolicy,
+        ownerEmail: dto.ownerEmail,
+        ownerName: dto.ownerName,
+      });
+    }
+
     const planCode =
       dto.planCode ??
       (dto.type === WorkspaceType.PERSONAL
@@ -569,6 +594,201 @@ export class WorkspacesService {
         entitlements,
       };
     });
+  }
+
+  /**
+   * Platform onboarding (privacy design §5, Phase D D1): the Shiftly operator
+   * creates a client BUSINESS workspace plus the client admin's account, and
+   * is deliberately NOT made a member. The OWNER membership belongs to the
+   * client's email from creation, so the operator can manage plan / seats /
+   * status from the platform plane but can never enter the tenant plane.
+   *
+   * A brand-new client admin gets a one-time temporary password (returned
+   * once, forced change on first login — the same pattern as employee
+   * onboarding) and a queued welcome email. An email that already has a
+   * Shiftly account simply gains the OWNER membership; no password is reset.
+   */
+  async createClientWorkspace(actorUserId: string, dto: PlatformCreateWorkspaceDto) {
+    const actor = await this.prisma.user.findUnique({ where: { id: actorUserId } });
+    if (!actor) {
+      throw new NotFoundException('User not found.');
+    }
+    if (actor.isPlatformAdmin !== true) {
+      throw new ForbiddenException(
+        'Only the Shiftly platform operator can onboard a client business.',
+      );
+    }
+
+    const ownerEmail = dto.ownerEmail.trim().toLowerCase();
+    if (ownerEmail === actor.email.trim().toLowerCase()) {
+      throw new BadRequestException(
+        'The client admin email must belong to the client, not to the platform operator.',
+      );
+    }
+
+    const existingOwner = await this.prisma.user.findUnique({
+      where: { email: ownerEmail },
+    });
+    if (existingOwner?.isPlatformAdmin === true) {
+      // Design rule A2: a platform operator identity can never own or join a
+      // client business, or the two planes would mix again.
+      throw new BadRequestException(
+        'That email belongs to a Shiftly platform operator account and cannot own a client business.',
+      );
+    }
+
+    const planCode = dto.planCode ?? WorkspacePlanCode.BUSINESS_STARTER;
+    if (
+      planCode === WorkspacePlanCode.INDIVIDUAL_FREE ||
+      planCode === WorkspacePlanCode.INDIVIDUAL_PRO
+    ) {
+      throw new BadRequestException(
+        'Client businesses require a BUSINESS_STARTER, BUSINESS_GROWTH, or ENTERPRISE plan.',
+      );
+    }
+
+    const entitlements = getEntitlementsForPlan(planCode, dto.seatsPurchased);
+    const seatsPurchased = entitlements.maxSeats;
+
+    const result = await this.prisma.$transaction(async (tx) => {
+      const slug = await this.ensureUniqueSlug(dto.name, tx);
+      const workspace = await tx.workspace.create({
+        data: {
+          type: WorkspaceType.BUSINESS,
+          name: dto.name.trim(),
+          nameAr: dto.nameAr?.trim() || null,
+          slug,
+          country: dto.country?.trim() || 'SA',
+          timezone: dto.timezone?.trim() || 'Asia/Riyadh',
+          currency: dto.currency?.trim() || 'SAR',
+          planCode,
+          status: WorkspaceStatus.ACTIVE,
+          leaveApprovalPolicy:
+            dto.leaveApprovalPolicy ?? LeaveApprovalPolicy.MANAGER_ONLY,
+          subscription: {
+            create: {
+              provider: 'INTERNAL',
+              seatsPurchased,
+              status: 'ACTIVE',
+            },
+          },
+        },
+        include: { subscription: true },
+      });
+
+      let owner = existingOwner;
+      let temporaryPassword: string | null = null;
+      if (!owner) {
+        temporaryPassword = generateTemporaryPassword();
+        const passwordHash = await bcrypt.hash(temporaryPassword, 10);
+        const displayName =
+          dto.ownerName?.trim() ||
+          ownerEmail
+            .split('@')[0]
+            .replace(/[._-]+/g, ' ')
+            .trim() ||
+          'Workspace Owner';
+        const nameParts = displayName.split(/\s+/).filter(Boolean);
+        const firstName = nameParts[0] ?? 'Workspace';
+        const lastName = nameParts.slice(1).join(' ') || firstName;
+        owner = await tx.user.create({
+          data: {
+            employeeId: `EMP-${randomBytes(4).toString('hex').toUpperCase()}`,
+            email: ownerEmail,
+            passwordHash,
+            // Legacy global role mirroring the OWNER membership (see
+            // mapMembershipRoleToUserRole); tenant access itself is decided
+            // by the membership, never by this column alone.
+            role: UserRole.SUPER_ADMIN,
+            firstName,
+            lastName,
+            fullName: displayName,
+            fullNameAr: displayName,
+            jobTitle: 'Workspace Owner',
+            department: 'Executive',
+            canAccessWebAdmin: true,
+            mustChangePassword: true,
+          },
+        });
+      }
+
+      const membership = await tx.membership.create({
+        data: {
+          workspaceId: workspace.id,
+          userId: owner.id,
+          role: MembershipRole.OWNER,
+          status: MembershipStatus.ACTIVE,
+          employeeId: owner.employeeId,
+          jobTitle: 'Workspace Owner',
+          department: 'Executive',
+          isRemoteAllowed: owner.isRemoteAllowed,
+        },
+      });
+
+      const updated = await tx.workspace.update({
+        where: { id: workspace.id },
+        data: { ownerMembershipId: membership.id },
+      });
+
+      await this.audit.record(
+        {
+          workspaceId: workspace.id,
+          actorUserId,
+          action: 'PLATFORM_WORKSPACE_CREATED',
+          resource: 'Workspace',
+          details: {
+            slug: workspace.slug,
+            planCode,
+            seatsPurchased,
+            ownerEmail,
+            accountCreated: temporaryPassword !== null,
+          },
+        },
+        tx,
+      );
+
+      return { workspace: updated, owner, membership, temporaryPassword };
+    });
+
+    if (result.temporaryPassword) {
+      try {
+        await this.queue.enqueue({
+          idempotencyKey: `EMAIL:CLIENT_ADMIN_WELCOME:${result.owner.id}`,
+          provider: 'EMAIL',
+          eventType: 'CLIENT_ADMIN_WELCOME_EMAIL',
+          resourceId: result.owner.id,
+          payloadJson: {
+            to: result.owner.email,
+            employeeId: result.owner.employeeId,
+            fullName: result.owner.fullName,
+            role: result.owner.role,
+            workspaceId: result.workspace.id,
+            workspaceSlug: result.workspace.slug,
+            subject: 'Welcome to Shiftly — Your Business Workspace & Temporary Password',
+            mustChangePassword: true,
+          },
+        });
+      } catch {
+        // Non-blocking: the operator still receives the one-time password in
+        // the response and can relay it if the mail transport is not live.
+      }
+    }
+
+    const seats = await this.getSeatSummary(result.workspace.id);
+    const { passwordHash: _passwordHash, ...safeOwner } = result.owner as typeof result.owner & {
+      passwordHash?: string;
+    };
+    return {
+      workspace: result.workspace,
+      owner: safeOwner,
+      membership: result.membership,
+      entitlements,
+      seats,
+      accountCreated: result.temporaryPassword !== null,
+      ...(result.temporaryPassword
+        ? { temporaryPassword: result.temporaryPassword }
+        : {}),
+    };
   }
 
   async convertPersonalToBusiness(
@@ -1120,6 +1340,20 @@ export class WorkspacesService {
       throw new ForbiddenException(
         'This invitation was issued for a different email address.',
       );
+    }
+    if (invite.workspace.type === WorkspaceType.BUSINESS) {
+      // Design rule A2: platform operator identities hold no membership in
+      // client businesses — not even by accepting an invite a client sent to
+      // the operator's email by mistake.
+      const acceptingUser = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { isPlatformAdmin: true },
+      });
+      if (acceptingUser?.isPlatformAdmin === true) {
+        throw new ForbiddenException(
+          'Platform operator accounts cannot join client workspaces.',
+        );
+      }
     }
 
     return this.prisma.$transaction(async (tx) => {

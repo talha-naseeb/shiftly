@@ -157,16 +157,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside
       aria-label={isArabic ? 'التنقل الرئيسي' : 'Primary navigation'}
       className={cn(
+        // Theme 2: the sidebar is a deep-emerald surface in both themes.
         isMobile
-          ? 'w-72 max-w-[85vw] h-full flex flex-col bg-surface-card text-ink-primary shadow-elevated'
-          : 'fixed top-0 bottom-0 start-0 z-40 flex flex-col bg-surface-card text-ink-primary border-e border-line transition-all duration-200',
+          ? 'w-72 max-w-[85vw] h-full flex flex-col bg-brand-navy text-emerald-50 shadow-elevated'
+          : 'fixed top-0 bottom-0 start-0 z-40 flex flex-col bg-brand-navy text-emerald-50 border-e border-emerald-900 transition-all duration-200',
         !isMobile && (collapsed ? 'w-20' : 'w-64'),
       )}
     >
       {/* Brand Header */}
-      <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-line">
+      <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-white/10">
         <div className="min-w-0 overflow-hidden">
-          <ShiftlyLogo size="md" surface="auto" showWordmark={!collapsed} />
+          <ShiftlyLogo size="md" surface="dark" showWordmark={!collapsed} />
         </div>
 
         {isMobile ? (
@@ -174,7 +175,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             onClick={onCloseMobile}
             aria-label={isArabic ? 'إغلاق القائمة' : 'Close menu'}
-            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+            className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
           >
             <X size={17} aria-hidden="true" />
           </button>
@@ -184,7 +185,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             onClick={onToggleCollapse}
             aria-label={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
             title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-            className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-ink-muted hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+            className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
           >
             {collapsed ? (
               <PanelLeftOpen size={16} className="rtl:rotate-180" aria-hidden="true" />
@@ -201,13 +202,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={() => onSelectTab('workspaces')}
-            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-start hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+            className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-start hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
             title={isArabic ? 'إدارة مساحة العمل' : 'Manage workspace'}
           >
-            <span className="text-xs font-semibold text-ink-primary truncate">
+            <span className="text-xs font-semibold text-emerald-50 truncate">
               {session.workspace.name}
             </span>
-            <span className="text-[11px] font-medium text-ink-muted shrink-0">
+            <span className="text-[11px] font-medium text-emerald-100/60 shrink-0">
               {session.workspace.planCode}
             </span>
           </button>
@@ -219,12 +220,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {navGroups.map((group, groupIndex) => (
           <div key={group.id} className="space-y-0.5">
             {!collapsed ? (
-              <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+              <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-emerald-100/50">
                 {isArabic ? group.titleAr : group.titleEn}
               </p>
             ) : (
               groupIndex > 0 && (
-                <div className="mx-3 my-2 border-t border-line" aria-hidden="true" />
+                <div className="mx-3 my-2 border-t border-white/10" aria-hidden="true" />
               )
             )}
 
@@ -255,16 +256,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       : undefined
                   }
                   className={cn(
-                    'w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors duration-150 group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400',
+                    'w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] transition-colors duration-150 group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300',
                     isActive
-                      ? 'bg-surface-subtle text-ink-primary font-semibold'
-                      : 'text-ink-secondary font-medium hover:text-ink-primary hover:bg-surface-subtle/70',
+                      ? 'bg-white/10 text-white font-semibold'
+                      : 'text-emerald-100/70 font-medium hover:text-white hover:bg-white/5',
                     collapsed && 'justify-center px-0',
                   )}
                 >
                   {isActive && (
                     <span
-                      className="absolute start-0 top-2 bottom-2 w-[2px] rounded-full bg-brand-600 dark:bg-brand-400"
+                      className="absolute start-0 top-2 bottom-2 w-[2px] rounded-full bg-gold"
                       aria-hidden="true"
                     />
                   )}
@@ -275,8 +276,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     className={cn(
                       'flex-shrink-0 transition-colors',
                       isActive
-                        ? 'text-brand-600 dark:text-brand-400'
-                        : 'text-ink-muted group-hover:text-ink-primary',
+                        ? 'text-emerald-300'
+                        : 'text-emerald-100/50 group-hover:text-white',
                     )}
                   />
 
@@ -286,7 +287,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {!collapsed && typeof item.count === 'number' && item.count > 0 && (
                     <span
-                      className="text-[11px] font-semibold text-ink-muted tabular-nums"
+                      className="text-[11px] font-semibold text-emerald-100/60 tabular-nums"
                       aria-label={
                         isArabic ? `${item.count} بانتظار الاعتماد` : `${item.count} pending`
                       }
@@ -297,7 +298,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
                   {hasCollapsedCount && (
                     <span
-                      className="absolute top-2 end-2.5 w-1.5 h-1.5 rounded-full bg-brand-600 dark:bg-brand-400"
+                      className="absolute top-2 end-2.5 w-1.5 h-1.5 rounded-full bg-gold"
                       aria-hidden="true"
                     />
                   )}
@@ -309,14 +310,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </nav>
 
       {/* Quiet Sign-Out Footer */}
-      <div className="p-3 border-t border-line">
+      <div className="p-3 border-t border-white/10">
         <button
           type="button"
           onClick={onLogout}
           aria-label={isArabic ? 'تسجيل الخروج' : 'Sign out'}
           title={isArabic ? 'تسجيل الخروج' : 'Sign out'}
           className={cn(
-            'w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-ink-muted hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400',
+            'w-full min-h-[36px] flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300',
             collapsed && 'justify-center px-0',
           )}
         >

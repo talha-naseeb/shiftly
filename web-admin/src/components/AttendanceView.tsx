@@ -10,7 +10,6 @@ import {
   Fingerprint,
   Cpu,
   Clock,
-  X,
   AlertTriangle,
   Laptop,
   RefreshCw,
@@ -32,7 +31,8 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { ModalShell } from './ui/ModalShell';
-import { StateNotice, EmptyState } from './ui/StateNotice';
+import { EmptyState } from './ui/StateNotice';
+import { useToast } from './ui/ToastProvider';
 import { FormField, inputClassName, selectClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
 
@@ -69,7 +69,13 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
   const [exceptions, setExceptions] = useState<AttendanceExceptionItem[]>([]);
   const [remoteRequests, setRemoteRequests] = useState<RemoteWorkRequestItem[]>([]);
   const [loadingExtras, setLoadingExtras] = useState(false);
-  const [feedbackMsg, setFeedbackMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
+  // Phase D (finding F2): action outcomes float as toasts, matching the rest
+  // of the panel, instead of a single inline banner. The setter keeps its old
+  // shape so every call site below is unchanged.
+  const toast = useToast();
+  const setFeedbackMsg = (next: { text: string; type: 'success' | 'error' } | null) => {
+    if (next) toast.notify(next.text, next.type);
+  };
   const extrasSeqRef = useRef(0);
   const shiftsSeqRef = useRef(0);
   const employeesSeqRef = useRef(0);
@@ -333,25 +339,6 @@ export const AttendanceView: React.FC<AttendanceViewProps> = ({
           </Button>
         }
       />
-
-      {/* Feedback Alert */}
-      {feedbackMsg && (
-        <StateNotice
-          tone={feedbackMsg.type}
-          action={
-            <button
-              type="button"
-              onClick={() => setFeedbackMsg(null)}
-              aria-label={isArabic ? 'إغلاق الإشعار' : 'Dismiss notification'}
-              className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          }
-        >
-          {feedbackMsg.text}
-        </StateNotice>
-      )}
 
       {/* Top Navigation Tabs */}
       <div className="flex flex-wrap items-center gap-2 border-b border-line pb-3">

@@ -6,29 +6,31 @@
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --header-height: 3.5rem;
 
-  --surface-canvas: 248 250 252;
-  --surface-card: 255 255 255;
-  --surface-subtle: 241 245 249;
-  --border-default: 226 232 240;
-  --ink-primary: 15 23 42;
-  --ink-secondary: 71 85 105;
-  --ink-muted: 100 116 139;
+  /* Theme 2 — Emerald + Sand: warm sand surfaces in light mode. */
+  --surface-canvas: 247 243 234;
+  --surface-card: 255 253 248;
+  --surface-subtle: 239 231 211;
+  --border-default: 227 213 184;
+  --ink-primary: 28 36 32;
+  --ink-secondary: 82 92 84;
+  --ink-muted: 120 128 118;
 
-  --focus-ring: #0f766e;
+  --focus-ring: #059669;
   --background: rgb(var(--surface-canvas));
   --foreground: rgb(var(--ink-primary));
 }
 
 .dark {
-  --surface-canvas: 9 13 16;
-  --surface-card: 17 22 27;
-  --surface-subtle: 24 32 38;
-  --border-default: 31 41 51;
-  --ink-primary: 248 250 252;
-  --ink-secondary: 203 213 225;
-  --ink-muted: 148 163 184;
+  /* Theme 2 dark variant: derived from deep emerald, not blue-black. */
+  --surface-canvas: 5 17 12;
+  --surface-card: 10 28 20;
+  --surface-subtle: 15 38 27;
+  --border-default: 29 51 39;
+  --ink-primary: 240 246 241;
+  --ink-secondary: 196 214 203;
+  --ink-muted: 143 166 152;
 
-  --focus-ring: #2dd4bf;
+  --focus-ring: #34d399;
   --background: rgb(var(--surface-canvas));
   --foreground: rgb(var(--ink-primary));
 }
@@ -110,12 +112,12 @@ select:focus,
 select:focus-visible {
   outline: none;
   border-color: var(--focus-ring) !important;
-  box-shadow: 0 0 0 2px rgb(15 118 110 / 0.2);
+  box-shadow: 0 0 0 2px rgb(5 150 105 / 0.2);
 }
 
 .dark select:focus,
 .dark select:focus-visible {
-  box-shadow: 0 0 0 2px rgb(45 212 191 / 0.25);
+  box-shadow: 0 0 0 2px rgb(52 211 153 / 0.25);
 }
 
 .dark select {
@@ -123,8 +125,8 @@ select:focus-visible {
 }
 
 .dark select option {
-  background-color: #111c2e;
-  color: #f8fafc;
+  background-color: #0a1c14;
+  color: #f0f6f1;
 }
 
 @media (prefers-reduced-motion: reduce) {
