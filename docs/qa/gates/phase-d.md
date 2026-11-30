@@ -1,25 +1,25 @@
 # Phase D — Approval Record: Surfaces (2+1 Architecture), Platform Onboarding & Outbox Tenant Scoping
 
 - **Approver**: Talha
-- **Date/time**: 2026-11-30 (drafted by the agent); **Decision pending Talha's verification run**
+- **Date/time**: 2026-11-30; **APPROVED by Talha in Muse chat after the automated verification run**
 - **Phase**: D — unified client panel surfaces, platform onboarding fix (privacy design §5/§9), outbox workspace scoping (Phase A/C carry-over), Emerald + Sand theme, public marketing website
-- **Commit**: _(blank — to be filled with the SHA of the commit that contains this phase, once committed)_
+- **Commit**: 2a6cbc9a535c601571759724608538c93463e041
 - **Build**: Local `development` branch, local Postgres only (`localhost:5432`, db `shiftly` / `macqhr_test`)
 - **Environment**: local
 - **Device**: Chrome / Safari Web Admin, static website preview
-- **Automated evidence**: AWAITING VERIFY — `npm run verify:all` has not been run against this phase's changes yet (files-only session; see `PHASE-D-COMMANDS.txt`)
+- **Automated evidence**: `npm run verify:all` exit 0 on 2026-11-30: mobile typecheck + 77/77 tests; backend typecheck, 28/28 unit suites (222/222), clean build, and 16/16 E2E suites (113/113); web-admin 12/12 files (62/62) and production build.
 - **Manual checklist**: rows below (PRD-next-phases.md §Phase D + DESIGN-platform-privacy-architecture.md §5/§9)
 - **Open defects**: Super Admin console separate build/subdomain and platform-admin MFA are **not** implemented — see "Deferred from the PRD scope"
-- **Decision**: PENDING
-- **Conditions / notes**: Drafted for Talha's verification. Nothing here is deployed; the production (Neon) database is untouched and the new migration has not been applied anywhere yet. Approval requires the automated evidence above plus the manual rows below.
+- **Decision**: APPROVED
+- **Conditions / notes**: Nothing here is deployed; the production (Neon) database is untouched and the new migration has not been applied anywhere yet. **Approver's written acceptance (Talha, 2026-11-30):** approval is granted on the automated evidence recorded above. Manual rows D-06 through D-11 remain deferred local-browser checks and must be completed before production deployment.
 
 ## Commits covered
 
 | SHA | Change |
 |---|---|
-| _(pending)_ | `feat(phase-d)` onboarding: `POST /platform/workspaces` + `createClientWorkspace` — creates the business and the client admin OWNER account; the platform operator gets no membership (design rules §5/§9-A2); `POST /workspaces` delegates when `ownerEmail` is supplied; 5 new unit tests |
-| _(pending)_ | `feat(phase-d)` outbox scoping: `IntegrationOutboxEvent.workspaceId` + hand-written migration `20261130120000_outbox_workspace_scope` (backfill + payload trigger), admin outbox list/stats scoped by caller workspace (platform operator keeps the platform-wide view), producer payload enrichment (employees, notifications); 6 new unit tests |
-| _(pending)_ | `feat(phase-d)` surfaces: Platform "Onboard a New Business" form + one-time password modal; AttendanceView toast adoption (finding F2 closed); Theme 2 Emerald + Sand retokenization (brand scale, sand light surfaces, emerald dark surfaces, emerald sidebar, gold accent); new static marketing website (`website/`, EN + AR RTL) |
+| `2a6cbc9` | `feat(phase-d)` onboarding: `POST /platform/workspaces` + `createClientWorkspace` — creates the business and the client admin OWNER account; the platform operator gets no membership (design rules §5/§9-A2); `POST /workspaces` delegates when `ownerEmail` is supplied; 5 new unit tests |
+| `2a6cbc9` | `feat(phase-d)` outbox scoping: `IntegrationOutboxEvent.workspaceId` + hand-written migration `20261130120000_outbox_workspace_scope` (backfill + payload trigger), admin outbox list/stats scoped by caller workspace (platform operator keeps the platform-wide view), producer payload enrichment (employees, notifications); 6 new unit tests |
+| `2a6cbc9` | `feat(phase-d)` surfaces: Platform "Onboard a New Business" form + one-time password modal; AttendanceView toast adoption (finding F2 closed); Theme 2 Emerald + Sand retokenization (brand scale, sand light surfaces, emerald dark surfaces, emerald sidebar, gold accent); new static marketing website (`website/`, EN + AR RTL) |
 
 ## What the implementation actually guarantees
 
@@ -51,8 +51,8 @@ The 2+1 decision describes a **separate thin Super Admin console** (own build/su
 
 I confirm that the commit above matches the build I tested, that every P0 case for this phase passed, and that any P1 failure is listed above with my written acceptance.
 
-- Signature: _(pending)_
-- Date: _(pending)_
+- Signature: Talha (approved in Muse chat)
+- Date: 2026-11-30
 
 ## Post-gate change rule
 
