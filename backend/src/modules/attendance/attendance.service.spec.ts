@@ -398,8 +398,11 @@ describe('AttendanceService', () => {
   describe('Offline punch sync', () => {
     it('replays each queued punch through the wider sync window and reports per-item outcomes', async () => {
       const { service } = createService();
+      // Phase E split: syncOfflinePunches replays through the punch core
+      // sub-service, so the spy targets it (via the facade's composed
+      // service) instead of the facade method it used to share a class with.
       const punchSpy = jest
-        .spyOn(service, 'punch')
+        .spyOn(service.punchService, 'punch')
         .mockImplementationOnce(async () => {
           throw new BadRequestException('Anti-Spoofing Layer 2 Violation');
         })

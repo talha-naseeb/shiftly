@@ -20,6 +20,7 @@ import {
   MinLength,
 } from 'class-validator';
 import { AttendanceService } from './attendance.service';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import {
   PunchAttendanceDto,
   SyncOfflinePunchesDto,
@@ -221,8 +222,13 @@ export class AttendanceController {
   async getMyHistory(
     @CurrentUser() user: AuthenticatedUser,
     @Query('limit') limit?: number,
+    @Query('offset') offset?: number,
   ) {
-    return this.attendanceService.getMyHistory(user.id, limit ? Number(limit) : 30);
+    return this.attendanceService.getMyHistory(
+      user.id,
+      limit ? Number(limit) : 30,
+      offset ? Number(offset) : 0,
+    );
   }
 
   @Get('team')
@@ -245,8 +251,15 @@ export class AttendanceController {
   async getAllAttendance(
     @CurrentUser() user: AuthenticatedUser,
     @Query('limit') limit?: number,
+    @Query('offset') offset?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.attendanceService.getAllRecords(limit ? Number(limit) : 100, user.workspaceId);
+    return this.attendanceService.getAllRecords(
+      limit ? Number(limit) : 100,
+      user.workspaceId,
+      parseListQueryOptions({ offset, from, to }),
+    );
   }
 
   @Get('shifts')

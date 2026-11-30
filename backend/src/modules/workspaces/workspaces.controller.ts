@@ -10,12 +10,14 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
 import { AuthService } from '../auth/auth.service';
 import { WorkspacesService } from './workspaces.service';
@@ -109,8 +111,16 @@ export class WorkspacesController {
 
   @Get('current/members')
   @ApiOperation({ summary: 'List members in the active workspace (tenant-isolated)' })
-  listMembers(@CurrentUser() user: AuthenticatedUser) {
-    return this.workspacesService.listMembers(this.requireActiveWorkspaceId(user), user.id);
+  listMembers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.workspacesService.listMembers(
+      this.requireActiveWorkspaceId(user),
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Patch('current/members/:membershipId')

@@ -16,6 +16,7 @@ import {
 import { Response } from 'express';
 import { IsIn, IsNumber, Min } from 'class-validator';
 import { PayrollService } from './payroll.service';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { AuditService } from '../../common/services/audit.service';
 import {
   CurrentUser,
@@ -64,8 +65,15 @@ export class PayrollController {
 
   @Get('my-payslips')
   @ApiOperation({ summary: 'List historical persisted payslips for the authenticated employee' })
-  async getMyPayslips(@CurrentUser() user: AuthenticatedUser) {
-    return this.payrollService.getMyPayslipsHistory(user.id);
+  async getMyPayslips(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.payrollService.getMyPayslipsHistory(
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('summary')
@@ -83,8 +91,15 @@ export class PayrollController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'List all payroll runs (HR & Super Admin only)' })
-  async listRuns(@CurrentUser() user: AuthenticatedUser) {
-    return this.payrollService.listPayrollRuns(user.workspaceId);
+  async listRuns(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.payrollService.listPayrollRuns(
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('runs/:id')
