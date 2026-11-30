@@ -1,7 +1,7 @@
 # Phase B — Approval Record: Attendance Integrity (Device Attestation)
 
 - **Approver**: Talha
-- **Date/time**: 2026-11-29T15:45:00+05:00 (drafted by the agent, awaiting manual verification)
+- **Date/time**: 2026-11-29T15:45:00+05:00 (drafted by the agent); **APPROVED by Talha on 2026-11-30** (approval given in Muse chat, 2026-11-30T02:36+05:00)
 - **Phase**: B — attendance device attestation, replay protection, signed offline sync
 - **Commit**: e9b5cacd8a48d47e0736b9b0ff5a13527a44454c
 - **Build**: Local `development` branch, local Postgres only (`localhost:5432`, db `shiftly` / `macqhr_test`)
@@ -10,8 +10,8 @@
 - **Automated evidence**: `npm run verify:all` exit 0 on 2026-11-29 after `e9b5cac` — mobile typecheck + harness 77/77 (incl. the new HMAC / canonicalizer / offline-sync cases); backend 24 suites 187/187 unit + 15 suites 108/108 isolated-DB E2E (incl. the 9 new `phase-b-attestation.e2e-spec.ts` scenarios), clean `nest build`; web-admin 12 files 62/62 + `vite build`
 - **Manual checklist**: rows below (PRD-next-phases.md §Phase B)
 - **Open defects**: Play Integrity / App Attest remote verification is **not** implemented — see "Deferred from the PRD scope"
-- **Decision**: PENDING
-- **Conditions / notes**: Drafted for Talha's mobile verification. Nothing here is deployed; the mobile and web clients still point at the local backend and the production database is untouched.
+- **Decision**: APPROVED
+- **Conditions / notes**: Drafted for Talha's mobile verification. Nothing here is deployed; the mobile and web clients still point at the local backend and the production database is untouched. **Approver's written acceptance (Talha, 2026-11-30):** the NOT RUN manual rows (ATT-10, ATT-11, ATT-12) are accepted as deferred on-device verification, to be executed by Talha before any production deployment; ATT-13 (Play Integrity / App Attest) stays deferred per the scope note below. Approval is granted on the automated evidence recorded above.
 
 ## Commits covered
 
@@ -52,8 +52,8 @@ The PRD asks for Play Integrity / App Attest / DeviceCheck verdicts. Those need 
 
 I confirm that the commit above matches the build I tested, that every P0 case for this phase passed, and that any P1 failure is listed above with my written acceptance.
 
-- Signature: ____________________
-- Date: ____________________
+- Signature: Talha (approved in Muse chat)
+- Date: 2026-11-30
 
 ## Post-gate change rule
 

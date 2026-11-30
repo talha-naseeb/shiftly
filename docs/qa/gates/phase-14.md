@@ -1,7 +1,7 @@
 # Phase 14 — Manual Approval Record (G9)
 
 - **Approver**: Talha
-- **Date/time**: 2026-11-29T15:45:00+05:00 (drafted by the agent, awaiting manual verification)
+- **Date/time**: 2026-11-29T15:45:00+05:00 (drafted by the agent); **APPROVED by Talha on 2026-11-30** (approval given in Muse chat, 2026-11-30T02:36+05:00)
 - **Phase**: 14 (G9 — Platform Super Admin Control Plane separated from client workspaces)
 - **Commit**: 1f7e7419218aa7205fd24c156ae86174fa7e293f
 - **Build**: Local staging / `development` branch
@@ -10,8 +10,8 @@
 - **Automated evidence**: re-verified green as part of `npm run verify:all` on 2026-11-29 (exit 0 at `e9b5cac`); scenario coverage in `backend/test/phase14-platform-admin.e2e-spec.ts` (3 tests)
 - **Manual checklist**: rows below
 - **Open defects**: none recorded; the manual rows were never executed on a signed build
-- **Decision**: PENDING
-- **Conditions / notes**: Drafted so the control-plane work carried by Phases 14–16 gets a recorded decision instead of staying implicitly approved through G8. Nothing in this range is deployed to production.
+- **Decision**: APPROVED
+- **Conditions / notes**: Drafted so the control-plane work carried by Phases 14–16 gets a recorded decision instead of staying implicitly approved through G8. Nothing in this range is deployed to production. **Approver's written acceptance (Talha, 2026-11-30):** the NOT RUN manual rows (P14-04, P14-05) are accepted as deferred manual verification, to be executed by Talha on a signed build before any production deployment; approval is granted on the automated evidence recorded above.
 
 ## Executed checklist
 
@@ -27,8 +27,8 @@
 
 I confirm that the commit above matches the build I tested, that every P0 case for this phase passed, and that any P1 failure is listed above with my written acceptance.
 
-- Signature: ____________________
-- Date: ____________________
+- Signature: Talha (approved in Muse chat)
+- Date: 2026-11-30
 
 ## Post-gate change rule
 

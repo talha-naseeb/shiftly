@@ -5,6 +5,7 @@ import { AuditService } from '../../common/services/audit.service';
 import { SessionService } from '../auth/session.service';
 import { EmployeesService } from './employees.service';
 import { OrganizationGuardService } from './organization-guard.service';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 
 function createPrismaMock() {
   const prisma = {
@@ -45,13 +46,15 @@ function buildService() {
   };
   const sessionService = { revokeAllForUser: jest.fn() };
   const audit = createAuditMock();
+  const queue = { enqueue: jest.fn() };
   const service = new EmployeesService(
     prisma as unknown as PrismaService,
     organizationGuard as unknown as OrganizationGuardService,
     sessionService as unknown as SessionService,
     audit as unknown as AuditService,
+    queue as unknown as OutboxQueueService,
   );
-  return { prisma, organizationGuard, sessionService, audit, service };
+  return { prisma, organizationGuard, sessionService, audit, queue, service };
 }
 
 const hrActor = {
