@@ -19,6 +19,10 @@ import {
   EmployeeStatusFilter,
 } from './dto/employee-admin.dto';
 import { generateTemporaryPassword } from './credentials.util';
+import {
+  ListQueryOptions,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
 
 export interface EmployeeRequester {
   id: string;
@@ -78,7 +82,11 @@ export class EmployeesService {
   ) {}
 
   async findAll(
-    query?: { search?: string; department?: string; branchId?: string },
+    query?: {
+      search?: string;
+      department?: string;
+      branchId?: string;
+    } & ListQueryOptions,
     workspaceId?: string | null,
   ) {
     const wsId = this.requireWorkspaceId(workspaceId);
@@ -104,6 +112,10 @@ export class EmployeesService {
       ];
     }
 
+    // Phase E (WS4): the directory list was uncapped; it stays uncapped by
+    // default (mobile directory expects the full roster) and gains
+    // ?limit=&offset= paging for large workspaces.
+    const page = resolveListPagination(query);
     return this.prisma.user.findMany({
       where,
       select: {
@@ -126,6 +138,8 @@ export class EmployeesService {
         },
       },
       orderBy: { employeeId: 'asc' },
+      take: page.take,
+      skip: page.skip,
     });
   }
 

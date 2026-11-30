@@ -25,6 +25,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 
@@ -56,8 +57,15 @@ export class DocumentsController {
   @ApiOperation({
     summary: 'List authenticated employee documents in the Document Vault',
   })
-  async getMyDocuments(@CurrentUser() user: AuthenticatedUser) {
-    return this.documentsService.getMyDocuments(user.id);
+  async getMyDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.documentsService.getMyDocuments(
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('admin')
@@ -66,8 +74,15 @@ export class DocumentsController {
   @ApiOperation({
     summary: 'List all employee documents in the vault (HR/Super Admin only)',
   })
-  async getAllDocumentsForAdmin(@CurrentUser() user: AuthenticatedUser) {
-    return this.documentsService.getAllDocumentsForAdmin(user.workspaceId);
+  async getAllDocumentsForAdmin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.documentsService.getAllDocumentsForAdmin(
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('expiring')
@@ -114,12 +129,15 @@ export class DocumentsController {
   async getUserDocuments(
     @CurrentUser() user: AuthenticatedUser,
     @Param('userId') targetUserId: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
     return this.documentsService.getUserDocuments(
       targetUserId,
       user.id,
       user.workspaceRole ?? user.role,
       user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
     );
   }
 

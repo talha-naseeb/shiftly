@@ -18,6 +18,10 @@ import {
 } from '../queue/outbox-handler';
 import { OutboxQueueService } from '../queue/outbox-queue.service';
 import { OutboxWorkerService } from '../queue/outbox-worker.service';
+import {
+  ListQueryOptions,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
 
 const DEFAULT_PROVIDERS: IntegrationProvider[] = [
   'TEAMS',
@@ -560,15 +564,20 @@ export class IntegrationsService {
    * (NULL) legacy rows; a string = only that workspace's rows; `null` = the
    * caller has no workspace context, so fail closed and return nothing.
    */
-  async listOutboxEvents(filter?: {
-    provider?: IntegrationProvider;
-    status?: string;
-    resourceId?: string;
-    workspaceId?: string | null;
-  }) {
+  async listOutboxEvents(
+    filter?: {
+      provider?: IntegrationProvider;
+      status?: string;
+      resourceId?: string;
+      workspaceId?: string | null;
+    } & ListQueryOptions,
+  ) {
     if (filter?.workspaceId === null) {
       return [];
     }
+    // Phase E (WS4): was hard-capped at 100 — now the default page, with
+    // ?limit=&offset= paging.
+    const page = resolveListPagination(filter, { defaultLimit: 100 });
     return this.prisma.integrationOutboxEvent.findMany({
       where: {
         ...(filter?.provider ? { provider: filter.provider } : {}),
@@ -577,7 +586,8 @@ export class IntegrationsService {
         ...(filter?.workspaceId ? { workspaceId: filter.workspaceId } : {}),
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: page.take,
+      skip: page.skip,
     });
   }
 

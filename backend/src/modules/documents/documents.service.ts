@@ -14,6 +14,10 @@ import { AuditService } from '../../common/services/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateNotificationDto } from '../notifications/dto/notifications.dto';
 import {
+  ListQueryOptions,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
+import {
   UploadDocumentDto,
   VerifyDocumentDto,
 } from './dto/documents.dto';
@@ -171,11 +175,16 @@ export class DocumentsService {
     return this.formatDocument(created);
   }
 
-  async getMyDocuments(userId: string) {
+  async getMyDocuments(userId: string, options?: ListQueryOptions) {
+    // Phase E (WS4): was uncapped; stays uncapped by default, gains
+    // ?limit=&offset= paging (max 1000).
+    const page = resolveListPagination(options);
     const docs = await this.prisma.employeeDocument.findMany({
       where: { userId },
       include: { user: true },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
     });
     return docs.map((d) => this.formatDocument(d));
   }
@@ -233,6 +242,7 @@ export class DocumentsService {
     actorUserId: string,
     actorRole: string,
     workspaceId?: string | null,
+    options?: ListQueryOptions,
   ) {
     const isOwner = targetUserId === actorUserId;
     const isHrOrSuper =
@@ -261,22 +271,33 @@ export class DocumentsService {
       }
     }
 
+    // Phase E (WS4): ?limit=&offset= paging (uncapped by default).
+    const page = resolveListPagination(options);
     const docs = await this.prisma.employeeDocument.findMany({
       where: { userId: targetUserId },
       include: { user: true },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
     });
     return docs.map((d) => this.formatDocument(d));
   }
 
-  async getAllDocumentsForAdmin(workspaceId?: string | null) {
+  async getAllDocumentsForAdmin(
+    workspaceId?: string | null,
+    options?: ListQueryOptions,
+  ) {
     if (!workspaceId) {
       throw new ForbiddenException('Workspace context is required.');
     }
+    // Phase E (WS4): ?limit=&offset= paging (uncapped by default).
+    const page = resolveListPagination(options);
     const docs = await this.prisma.employeeDocument.findMany({
       where: { workspaceId },
       include: { user: true },
       orderBy: [{ expiryDateIso: 'asc' }, { createdAt: 'desc' }],
+      take: page.take,
+      skip: page.skip,
     });
     return docs.map((d) => this.formatDocument(d));
   }

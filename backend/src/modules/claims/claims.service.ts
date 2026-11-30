@@ -18,6 +18,11 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { PayrollService } from '../payroll/payroll.service';
 import { halalasToSar, sarToHalalas } from '../../common/utils/gosi.util';
 import {
+  ListQueryOptions,
+  resolveDateTimeRange,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
+import {
   ClaimDecisionDto,
   SubmitClaimDto,
   UpdateClaimPolicyDto,
@@ -461,11 +466,16 @@ export class ClaimsService {
     return this.formatClaim(created);
   }
 
-  async getMyClaims(userId: string) {
+  async getMyClaims(userId: string, options?: ListQueryOptions) {
+    // Phase E (WS4): was uncapped; stays uncapped by default, gains
+    // ?limit=&offset= paging (max 1000).
+    const page = resolveListPagination(options);
     const claims = await this.prisma.reimbursementClaim.findMany({
       where: { userId },
       include: { user: true },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
     });
     return claims.map((c) => this.formatClaim(c));
   }
@@ -531,7 +541,10 @@ export class ClaimsService {
     actorUserId: string,
     actorRole: string,
     workspaceId?: string | null,
+    options?: ListQueryOptions,
   ) {
+    // Phase E (WS4): both branches gain ?limit=&offset= paging.
+    const page = resolveListPagination(options);
     if (
       actorRole === UserRole.HR_ADMIN ||
       actorRole === UserRole.SUPER_ADMIN
@@ -551,6 +564,8 @@ export class ClaimsService {
         },
         include: { user: true },
         orderBy: { createdAt: 'desc' },
+        take: page.take,
+        skip: page.skip,
       });
       return claims.map((c) => this.formatClaim(c));
     }
@@ -566,6 +581,8 @@ export class ClaimsService {
         },
         include: { user: true },
         orderBy: { createdAt: 'desc' },
+        take: page.take,
+        skip: page.skip,
       });
       return claims.map((c) => this.formatClaim(c));
     }
@@ -573,7 +590,11 @@ export class ClaimsService {
     throw new ForbiddenException('Not authorized to view pending claims.');
   }
 
-  async getAllClaimsForAdmin(period?: string, workspaceId?: string | null) {
+  async getAllClaimsForAdmin(
+    period?: string,
+    workspaceId?: string | null,
+    options?: ListQueryOptions,
+  ) {
     // Admin console is workspace-scoped and fails closed without a workspace.
     if (!workspaceId) {
       throw new ForbiddenException(
@@ -584,10 +605,19 @@ export class ClaimsService {
     if (period) {
       where.period = this.normalizePeriod(period);
     }
+    // Phase E (WS4): ?from=&to= range-filter on submission time, plus
+    // ?limit=&offset= paging (uncapped by default, as before).
+    const createdAtRange = resolveDateTimeRange(options);
+    if (createdAtRange) {
+      where.createdAt = createdAtRange;
+    }
+    const page = resolveListPagination(options);
     const claims = await this.prisma.reimbursementClaim.findMany({
       where,
       include: { user: true },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
     });
     return claims.map((c) => this.formatClaim(c));
   }

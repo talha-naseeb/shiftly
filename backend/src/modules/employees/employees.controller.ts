@@ -19,6 +19,7 @@ import {
 } from './dto/employees.dto';
 import { AdminEmployeeQueryDto } from './dto/employee-admin.dto';
 import { EmploymentChangeDto } from './dto/employment-change.dto';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import {
@@ -73,8 +74,18 @@ export class EmployeesController {
     @Query('search') search?: string,
     @Query('department') department?: string,
     @Query('branchId') branchId?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
-    return this.employeesService.findAll({ search, department, branchId }, user.workspaceId);
+    return this.employeesService.findAll(
+      {
+        search,
+        department,
+        branchId,
+        ...parseListQueryOptions({ limit, offset }),
+      },
+      user.workspaceId,
+    );
   }
 
   @Get('admin')

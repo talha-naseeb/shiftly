@@ -15,6 +15,7 @@ import {
   LeaveDecisionDto,
   CancelLeaveRequestDto,
 } from './dto/leaves.dto';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -57,19 +58,33 @@ export class LeavesController {
 
   @Get('my-requests')
   @ApiOperation({ summary: 'View personal leave request history and status' })
-  async getMyRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.getMyRequests(user.id);
+  @ApiQuery({ name: 'limit', required: false, description: 'Phase E: page size (default 100, max 1000)' })
+  @ApiQuery({ name: 'offset', required: false, description: 'Phase E: rows to skip (default 0)' })
+  async getMyRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.leavesService.getMyRequests(
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('pending')
   @UseGuards(RolesGuard)
   @Roles(UserRole.MANAGER, UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'View pending leave requests awaiting approval (Manager/HR/Admin)' })
-  async getPendingRequests(@CurrentUser() user: AuthenticatedUser) {
+  async getPendingRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
     return this.leavesService.getPendingForManager(
       user.id,
       user.workspaceRole ?? user.role,
       user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
     );
   }
 
@@ -77,8 +92,17 @@ export class LeavesController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'View all leave requests for the administration console only' })
-  async getAdminRequests(@CurrentUser() user: AuthenticatedUser) {
-    return this.leavesService.getAllForAdmin(user.workspaceId);
+  async getAdminRequests(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
+  ) {
+    return this.leavesService.getAllForAdmin(
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset, from, to }),
+    );
   }
 
   @Patch(':id/decision')

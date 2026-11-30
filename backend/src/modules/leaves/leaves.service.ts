@@ -14,6 +14,11 @@ import {
   LeaveDecision,
 } from './dto/leaves.dto';
 import { calculateWorkingDays } from '../../common/utils/leave-calculator.util';
+import {
+  ListQueryOptions,
+  resolveDateTimeRange,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { NotificationType } from '@prisma/client';
@@ -407,11 +412,15 @@ export class LeavesService {
   /**
    * Review personal leave requests
    */
-  async getMyRequests(userId: string) {
+  async getMyRequests(userId: string, options?: ListQueryOptions) {
+    // Phase E (WS4): was a silent hard cap of 100 — now the default page,
+    // with ?limit=&offset= paging (see pagination.util).
+    const page = resolveListPagination(options, { defaultLimit: 100 });
     return this.prisma.leaveRequest.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      take: page.take,
+      skip: page.skip,
       include: {
         managerReviewedBy: { select: { id: true, firstName: true, lastName: true } },
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
@@ -426,7 +435,10 @@ export class LeavesService {
     managerId: string,
     role: string,
     workspaceId?: string | null,
+    options?: ListQueryOptions,
   ) {
+    // Phase E (WS4): both branches were hard-capped at 100.
+    const page = resolveListPagination(options, { defaultLimit: 100 });
     if (role === 'HR_ADMIN' || role === 'SUPER_ADMIN') {
       // HR/Super Admin path is workspace-scoped and fails closed: without a
       // caller workspace there is no safe tenant filter.
@@ -455,7 +467,8 @@ export class LeavesService {
           managerReviewedBy: { select: { firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'asc' },
-        take: 100,
+        take: page.take,
+        skip: page.skip,
       });
     }
 
@@ -486,22 +499,33 @@ export class LeavesService {
         },
       },
       orderBy: { createdAt: 'asc' },
-      take: 100,
+      take: page.take,
+      skip: page.skip,
     });
   }
 
   /**
    * Returns all leave requests with full stage metadata for the Admin Console
    */
-  async getAllForAdmin(workspaceId?: string | null) {
+  async getAllForAdmin(
+    workspaceId?: string | null,
+    options?: ListQueryOptions,
+  ) {
     // Admin console is workspace-scoped and fails closed without a workspace.
     if (!workspaceId) {
       throw new ForbiddenException(
         'Workspace context is required to view leave requests.',
       );
     }
+    // Phase E (WS4): was hard-capped at 200; ?from=&to= range-filter on
+    // the leave start date.
+    const page = resolveListPagination(options, { defaultLimit: 200 });
+    const startDateRange = resolveDateTimeRange(options);
     return this.prisma.leaveRequest.findMany({
-      where: { workspaceId },
+      where: {
+        workspaceId,
+        ...(startDateRange ? { startDate: startDateRange } : {}),
+      },
       include: {
         user: {
           select: {
@@ -517,7 +541,8 @@ export class LeavesService {
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 200,
+      take: page.take,
+      skip: page.skip,
     });
   }
 

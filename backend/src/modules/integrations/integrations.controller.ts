@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IntegrationProvider } from '@prisma/client';
 import { IntegrationsService } from './integrations.service';
 import { Public } from '../../common/decorators/public.decorator';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import {
@@ -91,12 +92,15 @@ export class IntegrationsController {
     @Query('provider') provider?: IntegrationProvider,
     @Query('status') status?: string,
     @Query('resourceId') resourceId?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
     return this.integrationsService.listOutboxEvents({
       provider,
       status,
       resourceId,
       workspaceId: this.outboxScope(user),
+      ...parseListQueryOptions({ limit, offset }),
     });
   }
 

@@ -26,6 +26,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 
@@ -86,8 +87,15 @@ export class ClaimsController {
 
   @Get('my')
   @ApiOperation({ summary: 'Get authenticated employee reimbursement claims' })
-  async getMyClaims(@CurrentUser() user: AuthenticatedUser) {
-    return this.claimsService.getMyClaims(user.id);
+  async getMyClaims(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.claimsService.getMyClaims(
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('pending')
@@ -97,11 +105,16 @@ export class ClaimsController {
     summary:
       'Get pending reimbursement claims awaiting Manager (Stage 1) or HR (Stage 2) review',
   })
-  async getPendingClaims(@CurrentUser() user: AuthenticatedUser) {
+  async getPendingClaims(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
     return this.claimsService.getPendingClaims(
       user.id,
       user.workspaceRole ?? user.role,
       user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
     );
   }
 
@@ -115,8 +128,16 @@ export class ClaimsController {
   async getAdminClaims(
     @CurrentUser() user: AuthenticatedUser,
     @Query('period') period?: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+    @Query('from') from?: string,
+    @Query('to') to?: string,
   ) {
-    return this.claimsService.getAllClaimsForAdmin(period, user.workspaceId);
+    return this.claimsService.getAllClaimsForAdmin(
+      period,
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset, from, to }),
+    );
   }
 
   @Get(':id')
