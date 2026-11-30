@@ -6,17 +6,47 @@ services:
     rootDir: backend
     buildCommand: npm install --include=dev && npx prisma generate && npm run build
     startCommand: npx prisma migrate deploy && npm run start:prod
-    healthCheckPath: /api/health
+    # Phase E (WS5/WS7): liveness, not the deep DB check. /api/health
+    # returns 503 whenever the database is unreachable, which made
+    # Render fail otherwise-successful deploys during a DB blip.
+    # /api/health stays available for monitoring; /api/health/ready is
+    # the readiness probe.
+    healthCheckPath: /api/health/live
     envVars:
       - key: NODE_ENV
         value: production
+      # Phase E (WS7): pin the runtime — previously unpinned, so Render
+      # chose the Node version and a default change could break the
+      # Prisma/Nest build without any repo change.
+      - key: NODE_VERSION
+        value: "20"
       - key: TRUST_PROXY
         value: "true"
       - key: JWT_SECRET
+        generateValue: true
+      # Phase E (WS7) — CRITICAL: since Phase B the production config
+      # refuses to boot without this secret (device-attestation KEK).
+      # It was missing here, so the next deploy would crash-loop even
+      # with a perfect build. Render generates and persists the value.
+      - key: DEVICE_KEY_ENCRYPTION_SECRET
         generateValue: true
       - key: CORS_ORIGINS
         value: https://shiftly-admin-center.vercel.app,http://localhost:5173,http://localhost:8081
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_UNPOOLED
+        sync: false
+      # Phase E optionals (WS5/WS6): leave unset in the dashboard to
+      # keep the features off — error tracking no-ops without a DSN,
+      # throttling stays in-process without Redis, and production
+      # Swagger stays disabled unless all three SWAGGER_* are set.
+      - key: SENTRY_DSN
+        sync: false
+      - key: REDIS_URL
+        sync: false
+      - key: SWAGGER_ENABLED
+        sync: false
+      - key: SWAGGER_USERNAME
+        sync: false
+      - key: SWAGGER_PASSWORD
         sync: false
