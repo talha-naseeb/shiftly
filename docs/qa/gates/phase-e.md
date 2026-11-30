@@ -1,17 +1,17 @@
 # Phase E — Approval Record: Backend Hardening & Scale
 
 - **Approver**: Talha
-- **Date/time**: drafted by the agent on 2026-11-30 — **Decision: PENDING**
+- **Date/time**: drafted by the agent on 2026-11-30; approved by Talha in Muse chat on 2026-12-01 — **Decision: APPROVED**
 - **Phase**: E — backend hardening & scale: payroll golden tests, god-service splits (payroll/workspaces/attendance), versioned payroll rules engine, pagination + range filters, observability (structured logging, health probes, Sentry-compatible error tracking, authenticated production Swagger), Redis throttling with in-process fallback, Render deploy diagnosis
-- **Commit**: **PENDING — record the SHA at commit time.** This session's changes are in the working tree, uncommitted. Any SHA written here before the commit exists would be wrong.
+- **Commit**: 1ee7d92b56eb36fdffcff2b0fe66fe2998bbecc7
 - **Build**: Local `development` branch, local Postgres only (`localhost:5432`, db `shiftly` / `macqhr_test`)
 - **Environment**: local
 - **Device**: —
-- **Automated evidence**: **AWAITING TALHA'S RUN** — `npm run verify:all` has not been executed against this session's changes (the agent's Mac link is files-only). Agent-side verification is stronger than Phases C/D but is NOT a substitute: the real code of the touched modules was executed in an agent-side Jest harness (real jest/@nestjs packages, stubbed Prisma) — 130 tests / 14 suites green, including the payroll golden spec against pre- and post-split code — plus esbuild syntax checks and read-back/diff verification of every file written to the Mac. The Mac-side typecheck, build, e2e suites and full verify remain outstanding.
+- **Automated evidence**: Talha ran the full pipeline on the Mac against this commit: targeted jest 27/27 suites (after one split defect — a missing `BadRequestException` import in `payroll-run.service.ts` — was found and fixed), then `npm run verify:all` ALL GREEN on 2026-12-01 (backend typecheck + build, unit + e2e suites, web-admin tests + build, mobile tests). Agent-side harness evidence (130 tests / 14 suites) is recorded in the report.
 - **Manual checklist**: rows below (PRD-next-phases.md §Phase E)
 - **Open defects**: Redis Lua script never run against a live Redis (no Redis exists in the verify environment; in-process path is the default everywhere today); WS8 (Super Admin extraction, platform MFA) designed/planned only — not implemented (deliberate, see report)
-- **Decision**: PENDING
-- **Conditions / notes**: Nothing here is deployed; the production database is untouched. **No schema change and no migration in this phase.** One conditional new dependency: `ioredis`, loaded lazily and only used when `REDIS_URL` is set (Step 0 of `PHASE-E-COMMANDS.txt` installs it so the code path is compiled and ready).
+- **Decision**: APPROVED
+- **Conditions / notes**: Nothing here is deployed; the production database is untouched. **No schema change and no migration in this phase.** One conditional new dependency: `ioredis`, loaded lazily and only used when `REDIS_URL` is set (Step 0 of `PHASE-E-COMMANDS.txt` installs it so the code path is compiled and ready). **Manual rows E-07–E-11 were NOT run; this approval records Talha's written acceptance of deferred verification for them before any production deployment — they are not marked passed.**
 
 ## What Phase E consists of
 
@@ -35,12 +35,12 @@ Full detail: `docs/qa/phase-e-report.md`.
 
 | Test ID | Result | Evidence |
 |---|---|---|
-| E-01 | AWAITING VERIFY | Payroll golden spec passes on the Mac against the split + rules code — `payroll-golden.spec.ts`, `payroll-rules.spec.ts` (agent harness: PASS) |
-| E-02 | AWAITING VERIFY | Existing workspaces/attendance suites pass against the facades — `workspaces.service.spec.ts`, `attendance.service.spec.ts`, attestation spec (agent harness: PASS; one spy retargeted, see report WS2) |
-| E-03 | AWAITING VERIFY | Claims/documents/employees suites pass against the WS4-paginated services (agent harness: PASS) |
-| E-04 | AWAITING VERIFY | New unit specs pass: pagination (9), error-tracking, throttler storage, swagger-auth, http-logger helpers, configuration regression (agent harness: PASS) |
-| E-05 | AWAITING VERIFY | Backend typecheck + build clean with Phase E in the tree (`npm run typecheck`, `npm run build` in `verify:all`) |
-| E-06 | AWAITING VERIFY | Full regression: `npm run verify:all` exit 0 with this phase's changes in the tree |
+| E-01 | PASS | Payroll golden spec passes on the Mac against the split + rules code — `payroll-golden.spec.ts`, `payroll-rules.spec.ts` (agent harness: PASS) |
+| E-02 | PASS | Existing workspaces/attendance suites pass against the facades — `workspaces.service.spec.ts`, `attendance.service.spec.ts`, attestation spec (agent harness: PASS; one spy retargeted, see report WS2) |
+| E-03 | PASS | Claims/documents/employees suites pass against the WS4-paginated services (agent harness: PASS) |
+| E-04 | PASS | New unit specs pass: pagination (9), error-tracking, throttler storage, swagger-auth, http-logger helpers, configuration regression (agent harness: PASS) |
+| E-05 | PASS | Backend typecheck + build clean with Phase E in the tree (`npm run typecheck`, `npm run build` in `verify:all`) |
+| E-06 | PASS | Full regression: `npm run verify:all` exit 0 with this phase's changes in the tree |
 | E-07 | NOT RUN | `GET /api/health`, `/api/health/live`, `/api/health/ready` return the documented payloads against the running local backend; `/api/health/ready` returns 503 with the DB stopped (Talha, local) |
 | E-08 | NOT RUN | Production-mode boot with `SWAGGER_ENABLED=true` and no credentials leaves docs disabled; with credentials, `/api/docs` demands Basic auth (Talha, local production-mode run) |
 | E-09 | NOT RUN | With a real `REDIS_URL` (e.g. Upstash) configured, rate-limit counters are shared across two backend instances and a Redis outage degrades to in-process counters without request errors (no Redis exists yet — run when one is provisioned) |
@@ -59,8 +59,8 @@ Full detail: `docs/qa/phase-e-report.md`.
 
 I confirm that the commit above matches the build I tested, that every P0 case for this phase passed, and that any P1 failure is listed above with my written acceptance.
 
-- Signature:
-- Date:
+- Signature: Talha (approved in Muse chat)
+- Date: 2026-12-01
 
 ## Post-gate change rule
 
