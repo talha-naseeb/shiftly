@@ -71,12 +71,23 @@ export class IntegrationsController {
     return this.integrationsService.testConnection(provider, actor?.id, actor?.workspaceId);
   }
 
+  /**
+   * Outbox visibility scope for the caller: the platform operator keeps the
+   * platform-wide view; everyone else is scoped to their active workspace
+   * (null = no workspace context, fail closed).
+   */
+  private outboxScope(user?: AuthenticatedUser): string | null | undefined {
+    if (user?.isPlatformAdmin) return undefined;
+    return user?.workspaceId ?? null;
+  }
+
   @Get('admin/outbox')
   @ApiBearerAuth()
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'List integration outbox events with delivery & retry state' })
+  @ApiOperation({ summary: 'List integration outbox events with delivery & retry state (workspace-scoped)' })
   async listOutbox(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('provider') provider?: IntegrationProvider,
     @Query('status') status?: string,
     @Query('resourceId') resourceId?: string,
@@ -85,7 +96,17 @@ export class IntegrationsController {
       provider,
       status,
       resourceId,
+      workspaceId: this.outboxScope(user),
     });
+  }
+
+  @Get('admin/outbox/stats')
+  @ApiBearerAuth()
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
+  @ApiOperation({ summary: 'Outbox queue counts by status, incl. dead-lettered jobs (workspace-scoped)' })
+  async getOutboxStats(@CurrentUser() user: AuthenticatedUser) {
+    return this.integrationsService.getOutboxStats(this.outboxScope(user));
   }
 
   @Post('admin/outbox/:id/retry')
@@ -93,11 +114,8 @@ export class IntegrationsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Retry a specific integration outbox event idempotently' })
-  async retryOutboxEvent(
-    @Param('id') id: string,
-    @CurrentUser() actor: AuthenticatedUser,
-  ) {
-    return this.integrationsService.executeOutboxDelivery(id, false, actor.workspaceId);
+  async retryOutboxEvent(@Param('id') id: string) {
+    return this.integrationsService.executeOutboxDelivery(id, false);
   }
 
   @Post('admin/retry-all')
@@ -105,7 +123,7 @@ export class IntegrationsController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Retry all failed/pending integration outbox events' })
-  async retryAllFailed(@CurrentUser() actor: AuthenticatedUser) {
-    return this.integrationsService.retryFailedOutboxEvents(actor.workspaceId);
+  async retryAllFailed() {
+    return this.integrationsService.retryFailedOutboxEvents();
   }
 }

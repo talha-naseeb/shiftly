@@ -3,15 +3,33 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleInit,
 } from '@nestjs/common';
-import { IntegrationProvider } from '@prisma/client';
+import { ConfigService } from '@nestjs/config';
+import {
+  IntegrationOutboxEvent,
+  IntegrationProvider,
+} from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
+import {
+  OutboxDeliveryHandler,
+  OutboxHandlerRegistry,
+} from '../queue/outbox-handler';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
+import { OutboxWorkerService } from '../queue/outbox-worker.service';
 
 const DEFAULT_PROVIDERS: IntegrationProvider[] = [
   'TEAMS',
   'OUTLOOK',
   'ENTRA_SSO',
+];
+
+/** Outbox providers this module owns. PUSH is handled by NotificationsModule. */
+const DELIVERED_PROVIDERS: IntegrationProvider[] = [
+  'TEAMS',
+  'OUTLOOK',
+  'EMAIL',
 ];
 
 @Injectable()
@@ -20,6 +38,9 @@ export class IntegrationsService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly queue: OutboxQueueService,
+    private readonly worker: OutboxWorkerService,
+    private readonly config: ConfigService,
     private readonly audit?: AuditService,
   ) {}
 
@@ -233,7 +254,8 @@ export class IntegrationsService {
   }
 
   /**
-   * M7.3, M7.6 (INT-02, INT-06): Dispatches a Teams Adaptive Card with idempotency and retry support.
+   * M7.3, M7.6 (INT-02, INT-06): Queues a Teams Adaptive Card with idempotency and
+   * retry support, then attempts it once inline so the caller sees the outcome.
    * Never throws on failure so core leave transactions are never blocked.
    */
   async dispatchTeamsAdaptiveCard(
@@ -253,41 +275,25 @@ export class IntegrationsService {
         };
       }
 
-      const idempotencyKey = `TEAMS:LEAVE_CARD:${leaveId}`;
-      const existing = await this.prisma.integrationOutboxEvent.findUnique({
-        where: { idempotencyKey },
+      const event = await this.queue.enqueue({
+        idempotencyKey: `TEAMS:LEAVE_CARD:${leaveId}`,
+        provider: 'TEAMS',
+        eventType: 'ADAPTIVE_CARD_DISPATCH',
+        resourceId: leaveId,
+        payloadJson: { ...payload, workspaceId: workspaceId ?? null },
       });
+      if (!event) throw new Error(`Unable to queue Teams card for leave ${leaveId}`);
 
-      if (
-        existing &&
-        existing.status === 'DELIVERED' &&
-        existing.externalMessageId
-      ) {
+      if (event.status === 'DELIVERED' && event.externalMessageId) {
         return {
           status: 'DELIVERED' as const,
-          externalMessageId: existing.externalMessageId,
-          event: existing,
+          externalMessageId: event.externalMessageId,
+          event,
           idempotent: true,
         };
       }
 
-      const event = await this.prisma.integrationOutboxEvent.upsert({
-        where: { idempotencyKey },
-        create: {
-          idempotencyKey,
-          provider: 'TEAMS',
-          eventType: 'ADAPTIVE_CARD_DISPATCH',
-          resourceId: leaveId,
-          payloadJson: payload,
-          status: 'PENDING',
-          attempts: 0,
-        },
-        update: {
-          payloadJson: payload,
-        },
-      });
-
-      return await this.executeOutboxDelivery(event.id, false, workspaceId);
+      return await this.executeOutboxDelivery(event.id, false);
     } catch (err: any) {
       this.logger.warn(
         `Non-blocking Teams dispatch error for leave ${leaveId}: ${err?.message}`,
@@ -377,26 +383,21 @@ export class IntegrationsService {
         startDate: leave.startDate.toISOString(),
         endDate: leave.endDate.toISOString(),
         showAs: 'oof',
+        workspaceId: workspaceId ?? null,
       };
 
-      const event = await this.prisma.integrationOutboxEvent.upsert({
-        where: { idempotencyKey },
-        create: {
-          idempotencyKey,
-          provider: 'OUTLOOK',
-          eventType: 'CALENDAR_OOO_UPSERT',
-          resourceId: leave.id,
-          payloadJson: payload,
-          status: 'PENDING',
-          attempts: 0,
-        },
-        update: {
-          eventType: 'CALENDAR_OOO_UPSERT',
-          payloadJson: payload,
-        },
+      const event = await this.queue.enqueue({
+        idempotencyKey: `OUTLOOK:LEAVE_OOO:${leave.id}`,
+        provider: 'OUTLOOK',
+        eventType: 'CALENDAR_OOO_UPSERT',
+        resourceId: leave.id,
+        payloadJson: payload,
+        // A date change on an approved leave must fire the calendar update again.
+        requeueDelivered: true,
       });
+      if (!event) throw new Error(`Unable to queue Outlook OOO sync for leave ${leave.id}`);
 
-      return await this.executeOutboxDelivery(event.id, true, workspaceId);
+      return await this.executeOutboxDelivery(event.id, true);
     } catch (err: any) {
       this.logger.warn(
         `Non-blocking Outlook sync error for leave ${leave.id}: ${err?.message}`,
@@ -411,11 +412,12 @@ export class IntegrationsService {
 
   /**
    * Executes or retries delivery of an outbox event with idempotency protection.
+   * The queue owns the attempt counter, the retry clock and the dead-letter
+   * transition, so an operator retry and a worker retry follow the same path.
    */
   async executeOutboxDelivery(
     eventId: string,
     allowUpdateIfDelivered = false,
-    workspaceId?: string | null,
   ) {
     const event = await this.prisma.integrationOutboxEvent.findUnique({
       where: { id: eventId },
@@ -437,34 +439,53 @@ export class IntegrationsService {
       };
     }
 
+    const start =
+      allowUpdateIfDelivered && event.status === 'DELIVERED'
+        ? await this.queue.requeue(event.id)
+        : event;
+
+    const settled = await this.worker.deliverNow(start);
+    if (!settled) {
+      // Another worker holds the claim; report the persisted state unchanged.
+      const current = await this.queue.reload(event.id);
+      return {
+        status: current?.status ?? start.status,
+        externalMessageId: current?.externalMessageId ?? null,
+        event: current ?? start,
+        idempotent: true,
+      };
+    }
+
+    return {
+      status: settled.status,
+      externalMessageId: settled.externalMessageId,
+      event: settled,
+      idempotent: false,
+    };
+  }
+
+  /**
+   * The provider side effect for one row. Throws on any upstream failure so the
+   * queue can back off and retry; the row's own status is never touched here.
+   */
+  async performDelivery(event: IntegrationOutboxEvent): Promise<string> {
+    const payload = (event.payloadJson ?? {}) as Record<string, unknown>;
+    const workspaceId = (payload.workspaceId as string | null | undefined) ?? null;
+
+    if (event.provider === 'EMAIL') {
+      return this.sendEmail(event, payload);
+    }
+
     const config = await this.ensureProviderConfig(event.provider, workspaceId);
     const now = new Date();
 
     if (config.simulateFailure) {
       const errorMessage = `${event.provider} sandbox unavailable (503 Service Unavailable)`;
-      const failed = await this.prisma.integrationOutboxEvent.update({
-        where: { id: event.id },
-        data: {
-          status: 'FAILED',
-          attempts: { increment: 1 },
-          lastError: errorMessage,
-        },
-      });
-
       await this.prisma.integrationConfig.update({
         where: { id: config.id },
-        data: {
-          lastFailureAt: now,
-          lastErrorMessage: errorMessage,
-        },
+        data: { lastFailureAt: now, lastErrorMessage: errorMessage },
       });
-
-      return {
-        status: 'FAILED' as const,
-        externalMessageId: null,
-        event: failed,
-        idempotent: false,
-      };
+      throw new Error(errorMessage);
     }
 
     const externalMessageId =
@@ -473,23 +494,9 @@ export class IntegrationsService {
         ? `teams-card-${event.resourceId}`
         : `outlook-ooo-${event.resourceId}`);
 
-    const delivered = await this.prisma.integrationOutboxEvent.update({
-      where: { id: event.id },
-      data: {
-        status: 'DELIVERED',
-        attempts: { increment: 1 },
-        externalMessageId,
-        lastError: null,
-        deliveredAt: now,
-      },
-    });
-
     await this.prisma.integrationConfig.update({
       where: { id: config.id },
-      data: {
-        lastSuccessAt: now,
-        lastErrorMessage: null,
-      },
+      data: { lastSuccessAt: now, lastErrorMessage: null },
     });
 
     if (event.provider === 'TEAMS') {
@@ -508,39 +515,116 @@ export class IntegrationsService {
         .catch(() => undefined);
     }
 
-    return {
-      status: 'DELIVERED' as const,
-      externalMessageId,
-      event: delivered,
-      idempotent: false,
-    };
+    return externalMessageId;
   }
 
+  /**
+   * Email transport seam. Without EMAIL_WEBHOOK_URL there is no mailer wired into
+   * this deployment, so this throws rather than marking the row delivered: the
+   * message retries, dead-letters, and shows up in the failed-jobs view.
+   */
+  private async sendEmail(
+    event: IntegrationOutboxEvent,
+    payload: Record<string, unknown>,
+  ): Promise<string> {
+    const email = this.config.get<{ webhookUrl?: string; from?: string }>('email');
+    const webhookUrl = email?.webhookUrl ?? '';
+    if (!webhookUrl) {
+      throw new Error(
+        'Email transport not configured (set EMAIL_WEBHOOK_URL); message not sent.',
+      );
+    }
+
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        from: email?.from,
+        to: payload.to ?? null,
+        subject: payload.subject ?? event.eventType,
+        employeeId: payload.employeeId ?? null,
+        message: payload.message ?? '',
+        data: payload,
+      }),
+    });
+    if (!res.ok) {
+      throw new Error(`Email transport returned HTTP ${res.status}`);
+    }
+    const body = (await res.json().catch(() => null)) as { id?: string } | null;
+    return body?.id ?? `mail-${event.eventType.toLowerCase()}-${event.resourceId}`;
+  }
+
+  /**
+   * Admin outbox list, workspace-scoped (Phase D). `workspaceId` semantics:
+   * `undefined` = platform operator, sees every row including unattributed
+   * (NULL) legacy rows; a string = only that workspace's rows; `null` = the
+   * caller has no workspace context, so fail closed and return nothing.
+   */
   async listOutboxEvents(filter?: {
     provider?: IntegrationProvider;
     status?: string;
     resourceId?: string;
+    workspaceId?: string | null;
   }) {
+    if (filter?.workspaceId === null) {
+      return [];
+    }
     return this.prisma.integrationOutboxEvent.findMany({
       where: {
         ...(filter?.provider ? { provider: filter.provider } : {}),
         ...(filter?.status ? { status: filter.status as any } : {}),
         ...(filter?.resourceId ? { resourceId: filter.resourceId } : {}),
+        ...(filter?.workspaceId ? { workspaceId: filter.workspaceId } : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
   }
 
-  async retryFailedOutboxEvents(workspaceId?: string | null) {
+  /**
+   * Phase C: queue health for the admin failed-jobs view — counts by status,
+   * including the DEAD (dead-lettered) rows an operator must act on.
+   * Phase D: scoped with the same semantics as `listOutboxEvents` — the
+   * platform operator gets platform-wide counts from the queue service;
+   * workspace admins get counts for their workspace only.
+   */
+  async getOutboxStats(workspaceId?: string | null) {
+    if (workspaceId === undefined) {
+      return this.queue.stats();
+    }
+    if (workspaceId === null) {
+      return { pending: 0, running: 0, delivered: 0, failed: 0, dead: 0 };
+    }
+    // Per-status count() calls instead of groupBy: Prisma 5's groupBy
+    // typing for this model circularly references itself (TS2615) since
+    // the workspace relation was added in Phase D.
+    const countFor = (status: string) =>
+      this.prisma.integrationOutboxEvent.count({
+        where: { workspaceId, status: status as any },
+      });
+    const [pending, running, delivered, failed, dead] = await Promise.all([
+      countFor('PENDING'),
+      countFor('RUNNING'),
+      countFor('DELIVERED'),
+      countFor('FAILED'),
+      countFor('DEAD'),
+    ]);
+    return { pending, running, delivered, failed, dead };
+  }
+
+  async retryFailedOutboxEvents() {
     const failedEvents = await this.prisma.integrationOutboxEvent.findMany({
-      where: { status: { in: ['FAILED', 'PENDING'] } },
-      orderBy: { createdAt: 'asc' },
+      where: { status: { in: ['FAILED', 'PENDING', 'DEAD'] } },
+      orderBy: { runAt: 'asc' },
     });
 
     const results = [];
     for (const ev of failedEvents) {
-      const res = await this.executeOutboxDelivery(ev.id, false, workspaceId);
+      // A dead-lettered row has exhausted its budget; grant a fresh one.
+      const start =
+        ev.status === 'DEAD' ? await this.queue.requeue(ev.id) : ev;
+      if (!start) continue;
+      const res = await this.executeOutboxDelivery(start.id, false);
       results.push(res);
     }
 
@@ -549,5 +633,30 @@ export class IntegrationsService {
       deliveredCount: results.filter((r) => r.status === 'DELIVERED').length,
       results,
     };
+  }
+}
+
+/**
+ * Hands the TEAMS / OUTLOOK / EMAIL rows to IntegrationsService and registers
+ * itself so the worker can drain them without importing this module (which would
+ * close a cycle back through QueueModule).
+ */
+@Injectable()
+export class IntegrationsOutboxHandler
+  implements OutboxDeliveryHandler, OnModuleInit
+{
+  readonly providers: IntegrationProvider[] = DELIVERED_PROVIDERS;
+
+  constructor(
+    private readonly integrations: IntegrationsService,
+    private readonly registry: OutboxHandlerRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register(this);
+  }
+
+  async deliver(event: IntegrationOutboxEvent): Promise<string> {
+    return this.integrations.performDelivery(event);
   }
 }
