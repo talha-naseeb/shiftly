@@ -1,8 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Path, Polygon } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 import { getShiftlyLogoSpec } from '../services/logoSpec';
-import { MACQUIRES_PALETTE, ThemeColors } from '../theme/colors';
+import { SHIFTLY_PALETTE, ThemeColors } from '../theme/colors';
 import { TYPOGRAPHY } from '../theme/typography';
 
 export interface ShiftlyLogoProps {
@@ -27,25 +27,27 @@ export const ShiftlyLogo: React.FC<ShiftlyLogoProps> = ({
   const badgeSize =
     size === 'sm' ? 32 : size === 'lg' ? 54 : size === 'xl' ? 76 : 40;
   const svgSize =
-    size === 'sm' ? 22 : size === 'lg' ? 38 : size === 'xl' ? 54 : 28;
+    size === 'sm' ? 20 : size === 'lg' ? 36 : size === 'xl' ? 50 : 26;
   const borderRadius =
-    size === 'sm' ? 9 : size === 'lg' ? 16 : size === 'xl' ? 22 : 12;
+    size === 'sm' ? 9 : size === 'lg' ? 14 : size === 'xl' ? 20 : 11;
   const fontSize =
-    size === 'sm' ? 20 : size === 'lg' ? 32 : size === 'xl' ? 38 : 25;
+    size === 'sm' ? 20 : size === 'lg' ? 30 : size === 'xl' ? 36 : 24;
 
-  const shiftTextColor = forceLightWordmark || colors.isDark
-    ? MACQUIRES_PALETTE.white
-    : MACQUIRES_PALETTE.prussianBlue; // #002C52 - rich signature brand blue
+  const wordmarkColor =
+    forceLightWordmark || colors.isDark
+      ? SHIFTLY_PALETTE.white
+      : SHIFTLY_PALETTE.inkPrimaryLight;
 
-  const subtitleColor = forceLightWordmark || colors.isDark
-    ? MACQUIRES_PALETTE.spanishGrey
-    : MACQUIRES_PALETTE.bdazzledBlue; // #3F5678 - slate blue accent
+  const subtitleColor =
+    forceLightWordmark || colors.isDark
+      ? SHIFTLY_PALETTE.inkMutedDark
+      : SHIFTLY_PALETTE.inkMutedLight;
 
   const isStacked = layout === 'stacked';
 
   return (
     <View style={[styles.container, isStacked && styles.containerStacked]}>
-      {/* Concept 02: Dual Shift Pulse Badge */}
+      {/* Kinetic Ribbons "S" Mark — identical to Web Admin */}
       <View
         style={[
           styles.iconBadge,
@@ -59,20 +61,19 @@ export const ShiftlyLogo: React.FC<ShiftlyLogoProps> = ({
         ]}
       >
         <Svg width={svgSize} height={svgSize} viewBox={spec.viewBox} fill="none">
-          {/* Top-Left Navy Wing */}
-          <Path d={spec.upperNavyWingPath} fill={spec.colors.navyWing} />
-          {/* Bottom-Right Navy Wing */}
-          <Path d={spec.lowerNavyWingPath} fill={spec.colors.navyWing} />
-          {/* Upper White Slash */}
-          <Polygon points={spec.upperWhiteSlashPoints} fill={spec.colors.whiteSlash} />
-          {/* Lower White Slash */}
-          <Polygon points={spec.lowerWhiteSlashPoints} fill={spec.colors.whiteSlash} />
-          {/* Vibrant Orange Pulse Beacon */}
-          <Circle
-            cx={spec.radarPulseCenter.cx}
-            cy={spec.radarPulseCenter.cy}
-            r={spec.radarPulseCenter.r}
-            fill={spec.radarPulseCenter.fill}
+          {/* Upper Kinetic Shift Ribbon (Electric Mint) */}
+          <Path d={spec.upperRibbonPath} fill={spec.colors.upperRibbon} />
+          <Path
+            d={spec.upperHighlightPath}
+            fill={spec.colors.upperHighlight}
+            fillOpacity={0.45}
+          />
+          {/* Lower Kinetic Shift Ribbon (Glacier Teal) */}
+          <Path d={spec.lowerRibbonPath} fill={spec.colors.lowerRibbon} />
+          <Path
+            d={spec.lowerHighlightPath}
+            fill={spec.colors.lowerHighlight}
+            fillOpacity={0.42}
           />
         </Svg>
       </View>
@@ -89,25 +90,13 @@ export const ShiftlyLogo: React.FC<ShiftlyLogoProps> = ({
               style={[
                 TYPOGRAPHY.brandBold,
                 {
-                  color: shiftTextColor,
+                  color: wordmarkColor,
                   fontSize,
                   letterSpacing: -0.5,
                 },
               ]}
             >
-              Shift
-            </Text>
-            <Text
-              style={[
-                TYPOGRAPHY.brandBold,
-                {
-                  color: MACQUIRES_PALETTE.orangePantone,
-                  fontSize,
-                  letterSpacing: -0.5,
-                },
-              ]}
-            >
-              ly
+              Shiftly
             </Text>
           </View>
           {showSubtitle && (
@@ -133,12 +122,12 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
   containerStacked: {
     flexDirection: 'column',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   iconBadge: {
     alignItems: 'center',
@@ -146,8 +135,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
+    shadowOpacity: 0.22,
+    shadowRadius: 8,
     elevation: 4,
   },
   wordmarkColumn: {

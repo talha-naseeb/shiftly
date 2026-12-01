@@ -10,14 +10,15 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { CurrentUser, AuthenticatedUser } from '../../common/decorators/current-user.decorator';
-import { Roles, UserRole } from '../../common/decorators/roles.decorator';
-import { RolesGuard } from '../../common/guards/roles.guard';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
+import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
 import { AuthService } from '../auth/auth.service';
 import { WorkspacesService } from './workspaces.service';
 import {
@@ -57,7 +58,11 @@ export class WorkspacesController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a new PERSONAL or BUSINESS workspace' })
+  @UseGuards(PlatformAdminGuard)
+  @ApiOperation({
+    summary:
+      'Create a new PERSONAL or BUSINESS workspace. With ownerEmail on a BUSINESS create, the workspace is onboarded to that client admin instead (operator gets no membership)',
+  })
   createWorkspace(@CurrentUser() user: AuthenticatedUser, @Body() dto: CreateWorkspaceDto) {
     return this.workspacesService.createWorkspace(user.id, dto);
   }
@@ -106,8 +111,16 @@ export class WorkspacesController {
 
   @Get('current/members')
   @ApiOperation({ summary: 'List members in the active workspace (tenant-isolated)' })
-  listMembers(@CurrentUser() user: AuthenticatedUser) {
-    return this.workspacesService.listMembers(this.requireActiveWorkspaceId(user), user.id);
+  listMembers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.workspacesService.listMembers(
+      this.requireActiveWorkspaceId(user),
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Patch('current/members/:membershipId')
@@ -158,12 +171,14 @@ export class WorkspacesController {
   }
 
   @Get('current/sso')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Get active workspace SSO configuration and group mappings' })
   getSso(@CurrentUser() user: AuthenticatedUser) {
     return this.workspacesService.getSsoConfig(this.requireActiveWorkspaceId(user), user.id);
   }
 
   @Put('current/sso')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Configure Google or Microsoft SSO for the active workspace' })
   upsertSso(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpsertSsoConnectionDto) {
     return this.workspacesService.upsertSsoConfig(
@@ -174,6 +189,7 @@ export class WorkspacesController {
   }
 
   @Put('current/sso/group-mappings')
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Configure SSO provider group to workspace role mappings' })
   upsertSsoGroupMappings(
     @CurrentUser() user: AuthenticatedUser,
@@ -187,8 +203,7 @@ export class WorkspacesController {
   }
 
   @Post('backfill')
-  @UseGuards(RolesGuard)
-  @Roles(UserRole.SUPER_ADMIN)
+  @UseGuards(PlatformAdminGuard)
   @ApiOperation({ summary: 'Idempotently backfill legacy single-company data into Macquires workspace' })
   backfill() {
     return this.workspacesService.backfillDefaultWorkspace();

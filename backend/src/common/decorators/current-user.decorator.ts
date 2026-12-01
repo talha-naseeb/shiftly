@@ -9,11 +9,13 @@ export interface AuthenticatedUser {
   department?: string | null;
   name: string;
   canAccessWebAdmin?: boolean;
+  isPlatformAdmin?: boolean;
   sessionId?: string;
   mustChangePassword?: boolean;
   workspaceId?: string | null;
   membershipId?: string | null;
   workspaceRole?: string | null;
+  effectiveRole?: string;
 }
 
 export const CurrentUser = createParamDecorator(

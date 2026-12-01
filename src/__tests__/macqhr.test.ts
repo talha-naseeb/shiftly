@@ -1,3 +1,6 @@
+import { createHash, createHmac } from 'crypto';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import {
   buildLiveSlippyMapGrid,
   calculateHaversineDistanceMeters,
@@ -14,8 +17,15 @@ import {
 import {
   calculateSaudiGosiBreakdown,
   createSignedOfflinePunch,
+  queueUnsignedOfflinePunch,
+  toOfflineSyncItem,
   verifyPunchSignature,
 } from '../services/offlineSyncAndCompliance';
+import {
+  canonicalizePunchPayload,
+  hmacSha256Hex,
+  Sha256,
+} from '../services/punchSignature';
 import { buildSmoothBezierCradleGeometry } from '../services/bottomNavGeometry';
 import { getMacqLogoSpec, getShiftlyLogoSpec } from '../services/logoSpec';
 import {
@@ -51,7 +61,7 @@ import {
   validateInviteTokenInput,
   validateWorkspaceCreationInput,
 } from '../services/workspaceService';
-import { MACQUIRES_PALETTE, darkColors, lightColors } from '../theme/colors';
+import { MACQUIRES_PALETTE, SHIFTLY_PALETTE, darkColors, lightColors } from '../theme/colors';
 import { rtlRow, rtlText } from '../theme/typography';
 import { TRANSLATIONS } from '../i18n/translations';
 import {
@@ -77,7 +87,20 @@ import {
   isSaudiWeekend,
   LEAVE_TYPES,
 } from '../utils/leaveCalculator';
-import { validateMobileClaimSubmission } from '../services/backendApi';
+import {
+  clearToasts,
+  dismissToast,
+  showToast,
+  showSuccess,
+  subscribeToToasts,
+  type ToastMessage,
+} from '../services/toastBus';
+import {
+  mapChecklistTasks,
+  mapTeamAttendance,
+  normalizeNotificationsResponse,
+  validateMobileClaimSubmission,
+} from '../services/backendApi';
 
 // Lightweight zero-dependency test harness compatible with strict TypeScript & Node
 let passedCount = 0;
@@ -97,6 +120,18 @@ function assertTrue(condition: boolean, message?: string): void {
   if (!condition) {
     throw new Error(message || 'Expected condition to be true, received false');
   }
+}
+
+interface AsyncCase {
+  name: string;
+  run: () => Promise<void>;
+}
+
+const asyncCases: AsyncCase[] = [];
+
+/** Cases that await the injected-SHA256 punch signer; flushed before the summary. */
+function itCaseAsync(name: string, run: () => Promise<void>): void {
+  asyncCases.push({ name, run });
 }
 
 function describeSuite(suiteName: string, fn: () => void): void {
@@ -121,14 +156,22 @@ const RIYADH_HQ = MACQUIRES_BRANCHES[0];
 describeSuite(
   'Sprint 1 & 4: Official Macquires Design System & Bilingual RTL Rules',
   () => {
-    itCase('TC-1.1: Enforces exact Macquires official hex palette tokens', () => {
-      assertEqual(MACQUIRES_PALETTE.oxfordBlue, '#001629');
-      assertEqual(MACQUIRES_PALETTE.prussianBlue, '#002C52');
-      assertEqual(MACQUIRES_PALETTE.indigoDye, '#293F66');
-      assertEqual(MACQUIRES_PALETTE.bdazzledBlue, '#3F5678');
-      assertEqual(MACQUIRES_PALETTE.davysGrey, '#555555');
-      assertEqual(MACQUIRES_PALETTE.spanishGrey, '#999999');
-      assertEqual(MACQUIRES_PALETTE.orangePantone, '#FE5800');
+    itCase('TC-1.1: Enforces exact Shiftly Web-Admin unified hex palette tokens', () => {
+      assertEqual(SHIFTLY_PALETTE.brand600, '#0F766E');
+      assertEqual(SHIFTLY_PALETTE.brand500, '#0D9488');
+      assertEqual(SHIFTLY_PALETTE.brand400, '#2DD4BF');
+      assertEqual(SHIFTLY_PALETTE.brandTeal, '#10D98E');
+      assertEqual(SHIFTLY_PALETTE.brandNavy, '#0B1F24');
+      assertEqual(SHIFTLY_PALETTE.surfaceCanvasLight, '#F8FAFC');
+      assertEqual(SHIFTLY_PALETTE.surfaceCanvasDark, '#090D10');
+      assertEqual(SHIFTLY_PALETTE.surfaceCardDark, '#11161B');
+      assertEqual(SHIFTLY_PALETTE.borderDark, '#1F2933');
+      assertEqual(lightColors.background, '#F8FAFC');
+      assertEqual(lightColors.primary, '#0F766E');
+      assertEqual(darkColors.background, '#090D10');
+      assertEqual(darkColors.surface, '#11161B');
+      assertEqual(darkColors.primary, '#0D9488');
+      assertEqual(darkColors.accent, '#2DD4BF');
     });
 
     itCase(
@@ -446,33 +489,140 @@ describeSuite(
 describeSuite(
   'Sprint 4 & 5: Offline Anti-Tamper Queue & Saudi Labor Law GOSI / Mudad WPS',
   () => {
-    itCase(
-      'TC-4.1: Signs offline attendance punches and detects any coordinate or timestamp tampering (Rule 4.3)',
-      () => {
-        const punch = createSignedOfflinePunch({
-          employeeId: 'EMP-1042',
-          action: 'CLOCK_IN',
-          latitude: 24.7136,
-          longitude: 46.6753,
-          accuracyMeters: 9.2,
-          wifiBssid: 'A4:83:E7:2F:91:C0',
-          timestampIso: '2026-10-17T08:00:00.000Z',
-        });
+    const deviceSecret = 'k'.repeat(64);
+    const sha256: Sha256 = async (bytes) =>
+      new Uint8Array(createHash('sha256').update(bytes).digest());
 
-        assertEqual(verifyPunchSignature(punch), true);
-
-        // Tamper with coordinates in local storage
-        const tamperedCoords = { ...punch, latitude: 25.0 };
-        assertEqual(verifyPunchSignature(tamperedCoords), false);
-
-        // Tamper with timestamp in local storage
-        const tamperedTime = {
-          ...punch,
-          clientTimestampIso: '2026-10-17T07:45:00.000Z',
-        };
-        assertEqual(verifyPunchSignature(tamperedTime), false);
+    itCaseAsync(
+      'TC-4.0: HMAC-SHA256 over an injected SHA-256 matches Node\'s createHmac (Rule 4.3)',
+      async () => {
+        const message = 'branchId=b-1&deviceId=dev-1&userId=u-1';
+        assertEqual(
+          await hmacSha256Hex(deviceSecret, message, sha256),
+          createHmac('sha256', deviceSecret).update(message).digest('hex')
+        );
       }
     );
+
+    itCase(
+      'TC-4.1: Canonicalizes a punch payload in the exact byte format the backend signs (Rule 4.3)',
+      () => {
+        assertEqual(
+          canonicalizePunchPayload({
+            userId: 'u-1',
+            deviceId: 'dev-1',
+            type: 'CHECK_IN',
+            clientTimestamp: '2026-10-17T08:00:00.000Z',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'b-1',
+            clientEventId: 'e-1',
+          }),
+          'accuracyMeters=9.2&branchId=b-1&clientEventId=e-1&clientTimestamp=2026-10-17T08:00:00.000Z&deviceId=dev-1&latitude=24.7136&longitude=46.6753&type=CHECK_IN&userId=u-1'
+        );
+
+        // Optional fields the backend omits must be omitted here too.
+        assertTrue(
+          !canonicalizePunchPayload({
+            userId: 'u-1',
+            deviceId: 'dev-1',
+            type: 'CHECK_IN',
+            clientTimestamp: '2026-10-17T08:00:00.000Z',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'b-1',
+          }).includes('clientEventId'),
+          'undefined clientEventId leaked into the canonical payload'
+        );
+
+        const backendSigner = readFileSync(
+          resolve(
+            __dirname,
+            '..',
+            '..',
+            'backend/src/modules/attendance/device-attestation.service.ts'
+          ),
+          'utf8'
+        );
+        assertTrue(
+          /Object\.keys\(payload\)\s*\.sort\(\)[\s\S]*filter\([\s\S]*join\('&'\)/.test(
+            backendSigner
+          ),
+          'Backend canonicalizer no longer sorts keys and joins with & — the device signature will not verify'
+        );
+      }
+    );
+
+    itCaseAsync(
+      'TC-4.2: Signs offline attendance punches and detects any coordinate or timestamp tampering (Rule 4.3)',
+      async () => {
+        const punch = await createSignedOfflinePunch(
+          {
+            employeeId: 'EMP-1042',
+            action: 'CHECK_IN',
+            latitude: 24.7136,
+            longitude: 46.6753,
+            accuracyMeters: 9.2,
+            branchId: 'branch-riyadh-hq',
+            deviceId: 'dev_abc123',
+            clientEventId: 'event-1',
+            secret: deviceSecret,
+            timestampIso: '2026-10-17T08:00:00.000Z',
+          },
+          sha256
+        );
+
+        assertEqual(punch.signatureHash.length, 64);
+        assertEqual(await verifyPunchSignature(punch, deviceSecret, sha256), true);
+
+        // Tamper with coordinates in local storage
+        assertEqual(
+          await verifyPunchSignature({ ...punch, latitude: 25.0 }, deviceSecret, sha256),
+          false
+        );
+
+        // Tamper with timestamp in local storage
+        assertEqual(
+          await verifyPunchSignature(
+            { ...punch, clientTimestampIso: '2026-10-17T07:45:00.000Z' },
+            deviceSecret,
+            sha256
+          ),
+          false
+        );
+
+        // A punch sealed by another device key must not verify.
+        assertEqual(await verifyPunchSignature(punch, 'w'.repeat(64), sha256), false);
+      }
+    );
+
+    itCase('TC-4.3: Maps a queued punch onto the /attendance/offline-sync item shape (Rule 4.3)', () => {
+      const unsigned = queueUnsignedOfflinePunch({
+        employeeId: 'EMP-1042',
+        action: 'CHECK_OUT',
+        clientEventId: 'event-2',
+        latitude: 24.7136,
+        longitude: 46.6753,
+        accuracyMeters: 9.2,
+        branchId: 'branch-riyadh-hq',
+        timestampIso: '2026-10-17T17:00:00.000Z',
+      });
+
+      assertEqual(unsigned.signatureHash, '');
+      assertEqual(unsigned.id, 'event-2');
+      assertEqual(unsigned.clientTimestampIso, '2026-10-17T17:00:00.000Z');
+
+      const item = toOfflineSyncItem(unsigned) as Record<string, unknown>;
+      assertEqual(item.queueId, 'event-2');
+      assertEqual(item.type, 'CHECK_OUT');
+      assertEqual(item.clientTimestamp, '2026-10-17T17:00:00.000Z');
+      assertEqual(item.punchSignature, '');
+      assertEqual(item.deviceId, '');
+      assertEqual(item.clientEventId, 'event-2');
+      assertEqual(Object.keys(item).length, 10);
+    });
 
     itCase(
       'TC-5.1: Computes Saudi GOSI (9.75% Employee / 11.75% Employer) and Mudad WPS IBAN compliance (Rule 5.2)',
@@ -544,17 +694,17 @@ describeSuite(
   'Sprint 7: Official MacqHR Concept A ("People + M Crown") Logo Specification',
   () => {
     itCase(
-      'TC-7.1: Enforces Concept A ("People + M Crown") strict Macquires brand colors in Light & Dark modes',
+      'TC-7.1: Enforces Concept A ("People + M Crown") unified Shiftly brand colors in Light & Dark modes',
       () => {
         const lightSpec = getMacqLogoSpec(false);
         const darkSpec = getMacqLogoSpec(true);
 
         assertEqual(lightSpec.conceptId, 'CONCEPT_A_PEOPLE_M_CROWN');
-        assertEqual(lightSpec.colors.badgeBackground, MACQUIRES_PALETTE.prussianBlue);
-        assertEqual(darkSpec.colors.badgeBackground, MACQUIRES_PALETTE.oxfordBlue);
-        assertEqual(lightSpec.colors.badgeBorder, MACQUIRES_PALETTE.indigoDye);
-        assertEqual(lightSpec.colors.accentOrange, MACQUIRES_PALETTE.orangePantone);
-        assertEqual(lightSpec.colors.mStroke, MACQUIRES_PALETTE.white);
+        assertEqual(lightSpec.colors.badgeBackground, SHIFTLY_PALETTE.brand600);
+        assertEqual(darkSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(lightSpec.colors.badgeBorder, SHIFTLY_PALETTE.brand700);
+        assertEqual(lightSpec.colors.accentOrange, SHIFTLY_PALETTE.brandTeal);
+        assertEqual(lightSpec.colors.mStroke, SHIFTLY_PALETTE.white);
       }
     );
 
@@ -566,39 +716,36 @@ describeSuite(
         assertEqual(spec.viewBox, '0 0 48 48');
         assertEqual(spec.humanApexCircle.cx, 24);
         assertEqual(spec.humanApexCircle.cy, 12.5);
-        assertEqual(spec.humanApexCircle.fill, MACQUIRES_PALETTE.orangePantone);
+        assertEqual(spec.humanApexCircle.fill, SHIFTLY_PALETTE.brandTeal);
         assertTrue(spec.mPillarsPath.startsWith('M9 36V16'));
         assertEqual(spec.baseVerificationBarPath, 'M16 39H32');
       }
     );
 
     itCase(
-      'TC-SH.1: Enforces Concept 02 ("The Dual Shift Pulse") official brand palette and concept ID',
+      'TC-SH.1: Enforces Kinetic Ribbons ("S" Mark) unified Shiftly Web-Admin brand palette and concept ID',
       () => {
         const lightSpec = getShiftlyLogoSpec(false);
         const darkSpec = getShiftlyLogoSpec(true);
 
-        assertEqual(lightSpec.conceptId, 'CONCEPT_DUAL_SHIFT_PULSE');
-        assertEqual(lightSpec.viewBox, '0 0 200 200');
-        assertEqual(lightSpec.colors.badgeBackground, MACQUIRES_PALETTE.prussianBlue);
-        assertEqual(darkSpec.colors.badgeBackground, MACQUIRES_PALETTE.oxfordBlue);
-        assertEqual(lightSpec.colors.pulseOrange, MACQUIRES_PALETTE.orangePantone);
-        assertEqual(lightSpec.colors.whiteSlash, MACQUIRES_PALETTE.white);
+        assertEqual(lightSpec.conceptId, 'CONCEPT_KINETIC_RIBBONS');
+        assertEqual(lightSpec.viewBox, '0 0 64 64');
+        assertEqual(lightSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(darkSpec.colors.badgeBackground, SHIFTLY_PALETTE.brandNavy);
+        assertEqual(lightSpec.colors.upperRibbon, SHIFTLY_PALETTE.brandTeal);
+        assertEqual(lightSpec.colors.lowerRibbon, SHIFTLY_PALETTE.brand400);
       }
     );
 
     itCase(
-      'TC-SH.2: Generates valid vector geometry for Dual Shift Pulse wings and central attendance radar telemetry',
+      'TC-SH.2: Generates valid vector geometry for Kinetic Ribbons upper and lower shift ribbons',
       () => {
         const spec = getShiftlyLogoSpec(false);
 
-        assertTrue(spec.upperNavyWingPath.startsWith('M88 31L113 31'));
-        assertTrue(spec.lowerNavyWingPath.startsWith('M112 169L87 169'));
-        assertEqual(spec.upperWhiteSlashPoints, '173,14 148,14 64,100 89,100');
-        assertEqual(spec.lowerWhiteSlashPoints, '111,104 136,104 52,190 27,190');
-        assertEqual(spec.radarPulseCenter.cx, 140);
-        assertEqual(spec.radarPulseCenter.cy, 83);
-        assertEqual(spec.radarPulseCenter.r, 11);
+        assertTrue(spec.upperRibbonPath.startsWith('M27.5 11H49.5'));
+        assertTrue(spec.upperHighlightPath.startsWith('M35.5 11H49.5'));
+        assertTrue(spec.lowerRibbonPath.startsWith('M36.5 53H14.5'));
+        assertTrue(spec.lowerHighlightPath.startsWith('M28.5 53H14.5'));
       }
     );
   }
@@ -1524,14 +1671,199 @@ describeSuite('Phase 13: Multi-Tenant Workspaces, Seat Metering & Invite Validat
     assertEqual(validateInviteTokenInput('short').valid, false);
     assertEqual(validateInviteTokenInput('1234567890abcdef').valid, true);
   });
+
+  itCase('TC-P16.1: Null-safely maps flat and nested team attendance and notifications payloads', () => {
+    const teamMapped = mapTeamAttendance([
+      {
+        employeeId: 'MACQ-001',
+        fullName: 'Sara Al-Otaibi',
+        department: 'Human Resources',
+        status: 'VERIFIED',
+        firstCheckInAt: '2026-11-25T06:00:00.000Z',
+        lastCheckOutAt: null,
+      },
+      undefined as any,
+    ]);
+    assertEqual(teamMapped.length, 1);
+    assertEqual(teamMapped[0].id, 'MACQ-001');
+    assertEqual(teamMapped[0].employeeName, 'Sara Al-Otaibi');
+
+    const notifWrapped = normalizeNotificationsResponse({
+      notifications: [
+        undefined,
+        { id: 'n-1', title: 'Shift Reminder', body: 'Clock in pending', read: false, createdAt: new Date().toISOString() },
+      ],
+    });
+    assertEqual(notifWrapped.notifications.length, 1);
+    assertEqual(notifWrapped.notifications[0].id, 'n-1');
+    assertEqual(notifWrapped.unreadCount, 1);
+
+    const notifArray = normalizeNotificationsResponse([
+      { title: 'Unwrapped Notice', body: 'Test', read: true, createdAt: new Date().toISOString() },
+    ]);
+    assertEqual(notifArray.notifications.length, 1);
+    assertEqual(notifArray.notifications[0].id, 'notif-0');
+    assertEqual(notifArray.unreadCount, 0);
+  });
+});
+describeSuite('Mobile toast bus', () => {
+  itCase('keeps the newest three toasts in push order', () => {
+    clearToasts();
+    const seen: ToastMessage[][] = [];
+    const unsubscribe = subscribeToToasts((next) => seen.push(next));
+
+    showToast('first', 'info', 0);
+    showToast('second', 'success', 0);
+    showToast('third', 'warning', 0);
+    showToast('fourth', 'error', 0);
+
+    assertEqual(seen[seen.length - 1].map((toast) => toast.message).join(','), 'second,third,fourth');
+    unsubscribe();
+    clearToasts();
+  });
+
+  itCase('dismiss removes one toast and leaves the rest', () => {
+    clearToasts();
+    const id = showToast('transient', 'error', 0);
+    showToast('staying', 'success', 0);
+    dismissToast(id);
+
+    const snapshot: ToastMessage[] = [];
+    const unsubscribe = subscribeToToasts((next) => snapshot.push(...next));
+    assertEqual(snapshot.length, 1);
+    assertEqual(snapshot[0].message, 'staying');
+    unsubscribe();
+    clearToasts();
+  });
+
+  itCase('a detached subscriber stops receiving pushes but the bus keeps state', () => {
+    clearToasts();
+    let pushes = 0;
+    const unsubscribe = subscribeToToasts(() => {
+      pushes += 1;
+    });
+    unsubscribe();
+    showSuccess('after unsubscribe');
+    assertEqual(pushes, 1);
+    clearToasts();
+  });
+
+  itCase('clearToasts empties the queue for live subscribers', () => {
+    clearToasts();
+    let latest: ToastMessage[] = [];
+    const unsubscribe = subscribeToToasts((next) => {
+      latest = next;
+    });
+    showToast('signed-in feedback', 'success', 0);
+    assertEqual(latest.length, 1);
+
+    // Sign-out must not carry the previous user's feedback to the login screen.
+    clearToasts();
+    assertEqual(latest.length, 0);
+    unsubscribe();
+  });
 });
 
-console.log(
-  `\n==================================================\nTEST SUMMARY: ${passedCount} passed, ${failedCount} failed (${
-    passedCount + failedCount
-  } total)\n==================================================`
-);
+describeSuite('Mobile checklist mapping', () => {
+  itCase('maps backend checklist rows to the mobile task shape', () => {
+    const rows = [
+      {
+        id: 'task-1',
+        title: 'Upload Iqama copy',
+        flow: 'ONBOARDING',
+        category: 'DOCS',
+        status: 'DONE',
+        dueDate: '2026-11-20T00:00:00.000Z',
+      },
+      {
+        id: 'task-2',
+        title: 'Return laptop',
+        flow: 'OFFBOARDING',
+        category: 'IT',
+        status: 'PENDING',
+        dueDate: null,
+      },
+    ];
 
-if (failedCount > 0) {
-  throw new Error(`${failedCount} test case(s) failed.`);
+    const tasks = mapChecklistTasks(rows);
+
+    assertEqual(tasks.length, 2);
+    assertEqual(tasks[0].completed, true);
+    assertEqual(tasks[0].category, 'Documents');
+    assertEqual(tasks[0].dueDate, '20 Nov 2026');
+    assertEqual(tasks[1].completed, false);
+    assertEqual(tasks[1].category, 'Offboarding');
+    assertEqual(tasks[1].dueDate, 'No due date');
+  });
+
+  itCase('keeps an unknown category label instead of dropping it', () => {
+    const tasks = mapChecklistTasks([
+      {
+        id: 'task-3',
+        title: 'Badge photo',
+        flow: 'ONBOARDING',
+        category: 'FACILITIES',
+        status: 'PENDING',
+        dueDate: null,
+      },
+    ]);
+
+    assertEqual(tasks[0].category, 'FACILITIES');
+  });
+});
+
+// Guard: the app reads only EXPO_PUBLIC_API_BASE_URL. A profile that sets a
+// differently-named key silently ships a store build pointed at localhost.
+describeSuite('EAS build profiles', () => {
+  const easPath = resolve(__dirname, '..', '..', 'eas.json');
+  const easConfig = JSON.parse(readFileSync(easPath, 'utf8')) as {
+    build: Record<string, { env?: Record<string, string> }>;
+  };
+
+  itCase('every build profile sets the API base URL the app reads', () => {
+    for (const [profile, config] of Object.entries(easConfig.build)) {
+      const baseUrl = config.env?.EXPO_PUBLIC_API_BASE_URL;
+      assertTrue(!!baseUrl, `${profile} is missing EXPO_PUBLIC_API_BASE_URL`);
+      assertTrue(
+        /^https:\/\//.test(baseUrl ?? ''),
+        `${profile} EXPO_PUBLIC_API_BASE_URL must be an absolute URL`
+      );
+    }
+  });
+
+  itCase('no profile sets the unused EXPO_PUBLIC_API_URL key', () => {
+    for (const [profile, config] of Object.entries(easConfig.build)) {
+      assertTrue(
+        config.env?.EXPO_PUBLIC_API_URL === undefined,
+        `${profile} sets EXPO_PUBLIC_API_URL, which no code reads`
+      );
+    }
+  });
+});
+
+async function flushAsyncCases(): Promise<void> {
+  for (const testCase of asyncCases) {
+    try {
+      await testCase.run();
+      passedCount++;
+      console.log(`  ✓ PASS: ${testCase.name}`);
+    } catch (err) {
+      failedCount++;
+      console.error(`  ✗ FAIL: ${testCase.name}`);
+      console.error(`    Reason: ${(err as Error).message}`);
+    }
+  }
 }
+
+void flushAsyncCases().then(() => {
+  console.log(
+    `\n==================================================\nTEST SUMMARY: ${passedCount} passed, ${failedCount} failed (${
+      passedCount + failedCount
+    } total)\n==================================================`
+  );
+
+  if (failedCount > 0) {
+    console.error(`${failedCount} test case(s) failed.`);
+    process.exitCode = 1;
+  }
+});

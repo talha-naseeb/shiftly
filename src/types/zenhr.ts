@@ -28,7 +28,8 @@ export type ActionModuleId =
   | 'documents'
   | 'schedule'
   | 'tasks'
-  | 'directory';
+  | 'directory'
+  | 'performance';
 
 export interface ActionItem {
   id: ActionModuleId;

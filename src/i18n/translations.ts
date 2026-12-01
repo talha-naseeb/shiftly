@@ -24,6 +24,7 @@ export interface TranslationSchema {
   schedule: string;
   tasks: string;
   directory: string;
+  performance: string;
   // Leave types
   annualVacation: string;
   sickDayOff: string;
@@ -135,6 +136,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationSchema> = {
     schedule: 'Schedule',
     tasks: 'Tasks',
     directory: 'Directory',
+    performance: 'Performance',
     annualVacation: 'Annual Vacation',
     sickDayOff: 'Sick Day off',
     sickOnFile: 'Sick on file',
@@ -239,6 +241,7 @@ export const TRANSLATIONS: Record<AppLanguage, TranslationSchema> = {
     schedule: 'جدول الدوام',
     tasks: 'المهام',
     directory: 'دليل الموظفين',
+    performance: 'الأداء',
     annualVacation: 'إجازة سنوية',
     sickDayOff: 'إجازة مرضية',
     sickOnFile: 'مرضية موثقة',

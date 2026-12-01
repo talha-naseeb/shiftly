@@ -1,23 +1,30 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma.service';
 
 @Injectable()
 export class DirectoryService {
   constructor(private prisma: PrismaService) {}
 
-  async getWhosOffToday() {
+  async getWhosOffToday(workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const today = new Date();
     const startOfToday = new Date(today.setHours(0, 0, 0, 0));
     const endOfToday = new Date(today.setHours(23, 59, 59, 999));
 
     const activeLeaves = await this.prisma.leaveRequest.findMany({
       where: {
+        workspaceId,
         status: 'APPROVED',
         startDate: { lte: endOfToday },
         endDate: { gte: startOfToday },
         // Deactivation rejects live requests but keeps approved history; an
         // inactive employee must not stay on the live Who's Off list.
-        user: { isActive: true },
+        user: {
+          isActive: true,
+          memberships: { some: { workspaceId, status: 'ACTIVE' } },
+        },
       },
       include: {
         user: {
@@ -44,9 +51,15 @@ export class DirectoryService {
     }));
   }
 
-  async getDirectory() {
+  async getDirectory(workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const employees = await this.prisma.user.findMany({
-      where: { isActive: true },
+      where: {
+        isActive: true,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: {
         id: true,
         employeeId: true,
@@ -72,12 +85,13 @@ export class DirectoryService {
 
     const todayPunches = await this.prisma.attendanceRecord.findMany({
       where: {
+        workspaceId,
         timestamp: { gte: startOfToday, lte: endOfToday },
       },
     });
 
     // Check who is on approved leave
-    const whosOff = await this.getWhosOffToday();
+    const whosOff = await this.getWhosOffToday(workspaceId);
     const offUserIds = new Set(whosOff.map((w) => w.employee.id));
 
     return employees.map((emp) => {

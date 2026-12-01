@@ -78,7 +78,6 @@ interface SubModuleModalProps {
   onToggleLanguage?: () => void;
   onToggleBiometricLock?: () => void;
   onSwitchModal?: (modal: SubModalType) => void;
-  onToggleTask: (taskId: string) => void;
   onAddFinancialTransaction: (title: string, amountSar: number) => void;
   onMarkAllNotificationsRead: () => void;
   onToggleMicrosoftSso?: () => void;
@@ -100,6 +99,7 @@ const LOCAL = {
     restDay: 'Rest Day',
     scheduled: 'Scheduled',
     noResults: 'No matching colleagues found',
+    noTasks: 'No onboarding or offboarding tasks assigned yet',
   },
   ar: {
     currencyHint: 'العملة: الريال السعودي (﷼)',
@@ -114,6 +114,7 @@ const LOCAL = {
     restDay: 'يوم راحة',
     scheduled: 'مجدول',
     noResults: 'لا يوجد زملاء مطابقون',
+    noTasks: 'لا توجد مهام تعين أو مغادرة بعد',
   },
 } as const;
 
@@ -139,7 +140,6 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
   onToggleLanguage,
   onToggleBiometricLock,
   onSwitchModal,
-  onToggleTask,
   onAddFinancialTransaction,
   onMarkAllNotificationsRead,
   onToggleMicrosoftSso,
@@ -785,14 +785,16 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                 </View>
               ))}
 
-            {/* 6. TASKS */}
+            {/* 6. TASKS — sourced from /employees/checklist, toggled from the Web Admin console */}
+            {activeModal === 'tasks' && tasks.length === 0 && (
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                {L.noTasks}
+              </Text>
+            )}
+
             {activeModal === 'tasks' &&
               tasks.map((tsk) => (
-                <TouchableOpacity
-                  key={tsk.id}
-                  style={cardStyle}
-                  onPress={() => onToggleTask(tsk.id)}
-                >
+                <View key={tsk.id} style={cardStyle}>
                   <View style={[styles.directoryRow, row]}>
                     <View
                       style={[
@@ -831,7 +833,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                       </Text>
                     </View>
                   </View>
-                </TouchableOpacity>
+                </View>
               ))}
 
             {/* 7. SEPARATE EMPLOYEE PROFILE SCREEN (View + Edit Avatar, Name & Phone) */}
@@ -917,7 +919,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                             backgroundColor: preset.backgroundColor,
                             borderWidth: isSelected ? 2.5 : 1,
                             borderColor: isSelected
-                              ? MACQUIRES_PALETTE.orangePantone
+                              ? colors.accent
                               : colors.border,
                             alignItems: 'center',
                             justifyContent: 'center',
@@ -1399,9 +1401,9 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     </Text>
                   </TouchableOpacity>
                 </View>
-                {notifications.map((n) => (
+                {(notifications ?? []).filter(Boolean).map((n, idx) => (
                   <View
-                    key={n.id}
+                    key={n.id || `notif-${idx}`}
                     style={[
                       styles.card,
                       {
@@ -1625,7 +1627,7 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     >
                       {isRTL
                         ? `طابور البصمات دون اتصال (${offlinePunches.length})`
-                        : `Offline Signed Punch Queue (${offlinePunches.length})`}
+                        : `Offline Punch Queue (${offlinePunches.length})`}
                     </Text>
                     {offlinePunches.length > 0 && onSyncOfflinePunches && (
                       <TouchableOpacity
@@ -1652,8 +1654,8 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                     ]}
                   >
                     {isRTL
-                      ? 'تساعد البصمات المحلية على اكتشاف التغييرات العرضية فقط ولا تمنع التلاعب. مزامنة الخادم معطلة حاليًا حتى دعم التوقيع الآمن للأجهزة.'
-                      : 'Offline punch checksums only detect accidental local changes; they do not prevent tampering. Server sync is currently disabled until secure device signing is supported.'}
+                      ? 'يُختم كل بصمة محلية بمفتاح هذا الجهاز قبل حفظها، ولا يمكن تعديل الوقت أو الإحداثيات بعد ذلك. تُرسل إلى الخادم عند توفر الاتصال وتُعلَّم للمراجعة إذا تعذّر التحقق من الجهاز.'
+                      : 'Each offline punch is sealed with this device\'s enrolled key before it is stored, so its time and coordinates cannot be edited afterwards. It syncs when a connection returns and is flagged for HR review if the device cannot be verified.'}
                   </Text>
                   {offlinePunches.map((p) => (
                     <View
@@ -1672,11 +1674,17 @@ export const SubModuleModal: React.FC<SubModuleModalProps> = ({
                           txt,
                         ]}
                       >
-                        {p.action} • {p.signatureHash}
+                        {p.action} •{' '}
+                        {p.signatureHash
+                          ? `${p.signatureHash.slice(0, 12)}…`
+                          : isRTL
+                            ? 'غير موقّع'
+                            : 'unsigned'}
                       </Text>
                       <Text style={[styles.dirContact, { color: colors.textSecondary }]}>
-                        GPS: {p.latitude.toFixed(4)}, {p.longitude.toFixed(4)} •{' '}
-                        {p.synced ? 'Synced ✓' : 'Queued (Offline)'}
+                        {new Date(p.clientTimestampIso).toLocaleString('en-GB')} • GPS:{' '}
+                        {p.latitude.toFixed(4)}, {p.longitude.toFixed(4)} •{' '}
+                        {p.synced ? 'Synced ✓' : isRTL ? 'بانتظار المزامنة' : 'Awaiting sync'}
                       </Text>
                     </View>
                   ))}

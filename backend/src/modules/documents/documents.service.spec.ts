@@ -20,16 +20,21 @@ describe('DocumentsService (Phase 12 — M11.5 Personal Document Vault)', () => 
           employeeId: 'EMP-001',
           fullName: 'Saad Al-Otaibi',
         }),
+        findFirst: jest.fn().mockResolvedValue({ id: 'emp-1' }),
       },
       employeeDocument: {
         create: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
         findUnique: jest.fn(),
+        findFirst: jest.fn(),
         update: jest.fn(),
       },
     };
     audit = { record: jest.fn().mockResolvedValue(undefined) };
-    notifications = { createNotification: jest.fn().mockResolvedValue(undefined) };
+    notifications = {
+      createNotification: jest.fn().mockResolvedValue(undefined),
+      createNotifications: jest.fn().mockResolvedValue([]),
+    };
 
     service = new DocumentsService(prisma, audit, notifications);
   });
@@ -97,12 +102,13 @@ describe('DocumentsService (Phase 12 — M11.5 Personal Document Vault)', () => 
       'doc-1',
       'hr-1',
       UserRole.HR_ADMIN,
+      'ws-1',
     );
     expect(hrView.id).toBe('doc-1');
   });
 
   it('allows HR Admin to verify a document and notifies the employee', async () => {
-    prisma.employeeDocument.findUnique.mockResolvedValue({
+    prisma.employeeDocument.findFirst.mockResolvedValue({
       id: 'doc-1',
       userId: 'emp-1',
       documentType: DocumentType.PASSPORT,
@@ -122,10 +128,15 @@ describe('DocumentsService (Phase 12 — M11.5 Personal Document Vault)', () => 
       verificationNote: 'Verified against Absher',
     });
 
-    const verified = await service.verifyDocument('doc-1', 'hr-1', {
-      status: DocumentVerificationStatus.VERIFIED,
-      verificationNote: 'Verified against Absher',
-    });
+    const verified = await service.verifyDocument(
+      'doc-1',
+      'hr-1',
+      {
+        status: DocumentVerificationStatus.VERIFIED,
+        verificationNote: 'Verified against Absher',
+      },
+      'ws-1',
+    );
 
     expect(verified.status).toBe(DocumentVerificationStatus.VERIFIED);
     expect(notifications.createNotification).toHaveBeenCalledWith(

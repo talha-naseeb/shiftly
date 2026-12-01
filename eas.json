@@ -9,7 +9,6 @@
       "distribution": "internal",
       "env": {
         "APP_ENV": "development",
-        "EXPO_PUBLIC_API_URL": "https://shiftly-backend-cz9c.onrender.com/api",
         "EXPO_PUBLIC_API_BASE_URL": "https://shiftly-backend-cz9c.onrender.com/api",
         "EXPO_PUBLIC_DEMO_CONTROLS": "false"
       }
@@ -24,7 +23,6 @@
       },
       "env": {
         "APP_ENV": "staging",
-        "EXPO_PUBLIC_API_URL": "https://shiftly-backend-cz9c.onrender.com/api",
         "EXPO_PUBLIC_API_BASE_URL": "https://shiftly-backend-cz9c.onrender.com/api",
         "EXPO_PUBLIC_ENFORCE_TLS": "true",
         "EXPO_PUBLIC_CERT_PIN_SHA256": "sha256/ShiftlyStagingRootPin2026==",
@@ -36,7 +34,7 @@
       "autoIncrement": true,
       "env": {
         "APP_ENV": "production",
-        "EXPO_PUBLIC_API_URL": "https://api.shiftly.sa/api",
+        "EXPO_PUBLIC_API_BASE_URL": "https://api.shiftly.sa/api",
         "EXPO_PUBLIC_ENFORCE_TLS": "true",
         "EXPO_PUBLIC_CERT_PIN_SHA256": "sha256/ShiftlyProdPrimaryPin2026==",
         "EXPO_PUBLIC_DEMO_CONTROLS": "false"

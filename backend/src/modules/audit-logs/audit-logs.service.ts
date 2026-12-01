@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import {
@@ -12,7 +12,10 @@ import {
 export class AuditLogsService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findPaginated(query: AuditLogsQueryDto = {}) {
+  async findPaginated(query: AuditLogsQueryDto = {}, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const page = Math.min(
       AUDIT_LOGS_MAX_PAGES,
       Math.max(1, query.page ?? 1),
@@ -22,7 +25,7 @@ export class AuditLogsService {
       Math.max(1, query.pageSize ?? AUDIT_LOGS_DEFAULT_PAGE_SIZE),
     );
 
-    const where: Prisma.AuditLogWhereInput = {};
+    const where: Prisma.AuditLogWhereInput = { workspaceId };
     const andClauses: Prisma.AuditLogWhereInput[] = [];
 
     const resource = query.resource?.trim();

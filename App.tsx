@@ -25,13 +25,14 @@ import {
   INITIAL_SALARY_SLIPS,
   INITIAL_SCHEDULE,
   INITIAL_SUBORDINATES_ATTENDANCE,
-  INITIAL_TASKS,
   INITIAL_TRANSACTIONS,
   INITIAL_WHOS_OFF,
 } from './src/data/mockData';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { ShiftlyLogo } from './src/components/ShiftlyLogo';
 import { NotchedBottomBar } from './src/components/NotchedBottomBar';
+import { ToastHost } from './src/components/ToastHost';
+import { clearToasts, showError, showSuccess } from './src/services/toastBus';
 import { AdminOrgPanelModal } from './src/components/AdminOrgPanelModal';
 import { WorkspaceModal } from './src/components/WorkspaceModal';
 import { resolveWorkspaceDisplayRole } from './src/services/workspaceService';
@@ -42,6 +43,7 @@ import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { ClockInScreen } from './src/screens/ClockInScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { PerformanceScreen } from './src/screens/PerformanceScreen';
 import { RequestTimeOffModal } from './src/screens/RequestTimeOffModal';
 import { SubModalType, SubModuleModal } from './src/screens/SubModuleModal';
 import { AuthSession } from './src/services/authService';
@@ -59,7 +61,19 @@ import {
   markAllNotificationsAsRead,
   submitLeaveToBackend,
   submitPunchToBackend,
+  syncOfflinePunches,
+  BackendApiError,
 } from './src/services/backendApi';
+import {
+  attestatePunchBody,
+  newClientEventId,
+  sealOfflinePunch,
+  verifySealedPunch,
+} from './src/services/deviceKey';
+import {
+  loadOfflinePunchQueue,
+  saveOfflinePunchQueue,
+} from './src/services/offlinePunchStorage';
 import { UserRole } from './src/services/dashboardOptimizationService';
 import {
   buildTeamsApprovalAdaptiveCard,
@@ -71,13 +85,13 @@ import {
 } from './src/services/microsoftGraph';
 import {
   OfflineAttendancePunch,
-  verifyPunchSignature,
+  toOfflineSyncItem,
 } from './src/services/offlineSyncAndCompliance';
 import {
   deriveAvatarInitials,
   EditableEmployeeProfile,
 } from './src/services/profileSettingsService';
-import { darkColors, lightColors, MACQUIRES_PALETTE } from './src/theme/colors';
+import { darkColors, lightColors, MACQUIRES_PALETTE, SHIFTLY_PALETTE } from './src/theme/colors';
 import { AppLanguage, rtlRow, TYPOGRAPHY } from './src/theme/typography';
 import {
   ActionItem,
@@ -107,6 +121,10 @@ function toLocalIsoDate(year: number, monthIndex: number, day: number): string {
   return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+/** Which enrolment platform label this build reports to the backend. */
+const DEVICE_PLATFORM: 'IOS' | 'ANDROID' | 'WEB' =
+  Platform.OS === 'web' ? 'WEB' : Platform.OS === 'android' ? 'ANDROID' : 'IOS';
+
 function MacqHRApp() {
   const [darkMode, setDarkMode] = useState(false);
   const [lang, setLang] = useState<AppLanguage>('en');
@@ -122,7 +140,7 @@ function MacqHRApp() {
     'dashboard'
   );
   const [activeScreen, setActiveScreen] = useState<
-    'main' | 'approvals' | 'attendance'
+    'main' | 'approvals' | 'attendance' | 'performance'
   >('main');
   const [requestTimeOffVisible, setRequestTimeOffVisible] = useState(false);
   const [activeSubModal, setActiveSubModal] = useState<SubModalType>(null);
@@ -162,7 +180,7 @@ function MacqHRApp() {
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(
     INITIAL_TRANSACTIONS
   );
-  const [tasks, setTasks] = useState<TaskItem[]>(INITIAL_TASKS);
+  const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     INITIAL_NOTIFICATIONS
   );
@@ -206,6 +224,7 @@ function MacqHRApp() {
     setWhosOff(data.whosOff);
     setDirectory(data.directory);
     setSalarySlips(data.salarySlips);
+    setTasks(data.checklist);
     if (data.notifications && data.notifications.length > 0) {
       setNotifications(data.notifications);
     }
@@ -277,6 +296,25 @@ function MacqHRApp() {
     OfflineAttendancePunch[]
   >([]);
 
+  // Restore the queue written during a previous outage, then keep it in sync with
+  // state. Entries are re-checked by the server on sync rather than dropped here.
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    void loadOfflinePunchQueue(employeeProfile.id).then((stored) => {
+      if (cancelled || stored.length === 0) return;
+      setOfflinePunches((prev) => (prev.length ? prev : stored));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [authToken, employeeProfile.id]);
+
+  useEffect(() => {
+    if (!authToken) return;
+    void saveOfflinePunchQueue(employeeProfile.id, offlinePunches);
+  }, [authToken, employeeProfile.id, offlinePunches]);
+
   const teamsPresence = resolveTeamsPresenceFromAttendance({
     isClockedIn,
     isOnBreak,
@@ -285,7 +323,7 @@ function MacqHRApp() {
   const colors = darkMode ? darkColors : lightColors;
   const t = TRANSLATIONS[lang] ?? TRANSLATIONS.en;
   const isRTL = lang === 'ar';
-  const unreadNotificationsCount = notifications.filter((n) => !n.read).length;
+  const unreadNotificationsCount = (notifications ?? []).filter((n) => Boolean(n && !n.read)).length;
 
   // Consistent Hardware Back Navigation handler across all screens & modals
   useEffect(() => {
@@ -376,16 +414,59 @@ function MacqHRApp() {
   }) => {
     if (!authToken) throw new Error('Your session has expired. Please sign in again.');
     if (!assignedBranchId) throw new Error('No attendance branch is assigned to this account.');
-    await submitPunchToBackend(authToken, {
-      ...punch,
-      clientTimestamp: new Date().toISOString(),
-      branchId: assignedBranchId,
-      workMode: punch.workMode,
-    });
-    await refreshMobileApiData(authToken, userRole);
+
+    const clientTimestamp = new Date().toISOString();
+    const proof = await attestatePunchBody(
+      authToken,
+      employeeProfile.id,
+      DEVICE_PLATFORM,
+      {
+        type: punch.type,
+        clientTimestamp,
+        latitude: punch.latitude,
+        longitude: punch.longitude,
+        accuracyMeters: punch.accuracyMeters,
+        branchId: assignedBranchId,
+        clientEventId: newClientEventId(),
+      },
+    );
+
+    try {
+      await submitPunchToBackend(authToken, {
+        ...punch,
+        clientTimestamp,
+        branchId: assignedBranchId,
+        workMode: punch.workMode,
+        deviceId: proof.deviceId,
+        punchSignature: proof.punchSignature,
+      });
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      if (error instanceof BackendApiError && error.offline) {
+        const queued = await queueOfflinePunch(
+          await sealOfflinePunch(authToken, employeeProfile.id, DEVICE_PLATFORM, {
+            action: punch.type,
+            latitude: punch.latitude,
+            longitude: punch.longitude,
+            accuracyMeters: punch.accuracyMeters,
+            branchId: assignedBranchId,
+            timestampIso: clientTimestamp,
+          }),
+        );
+        if (queued) return 'QUEUED';
+      }
+      throw error;
+    }
+    return 'SYNCED';
   };
 
-  const handleToggleBreak = async () => {
+  const handleToggleBreak = async (coords: {
+    latitude: number;
+    longitude: number;
+    accuracyMeters: number;
+    isMockLocation: boolean;
+    biometricVerified: boolean;
+  }) => {
     const nextType = !isOnBreak ? 'BREAK_START' : 'BREAK_END';
     const nowStr = formatNowTime();
     if (!isOnBreak) {
@@ -395,23 +476,56 @@ function MacqHRApp() {
       setIsOnBreak(false);
       setBreakOutTime(nowStr);
     }
-    if (authToken && assignedBranchId) {
-      try {
-        await submitPunchToBackend(authToken, {
+    if (!authToken || !assignedBranchId) return;
+
+    const clientTimestamp = new Date().toISOString();
+    try {
+      const proof = await attestatePunchBody(
+        authToken,
+        employeeProfile.id,
+        DEVICE_PLATFORM,
+        {
           type: nextType,
-          latitude: 24.7136,
-          longitude: 46.6753,
-          accuracyMeters: 10,
-          isMockLocation: false,
-          isDeviceRooted: false,
-          biometricVerified: true,
-          clientTimestamp: new Date().toISOString(),
+          clientTimestamp,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracyMeters: coords.accuracyMeters,
           branchId: assignedBranchId,
-          workMode: 'OFFICE',
-        });
-      } catch {
-        // Fallback gracefully
+          clientEventId: newClientEventId(),
+        },
+      );
+      await submitPunchToBackend(authToken, {
+        type: nextType,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        accuracyMeters: coords.accuracyMeters,
+        isMockLocation: coords.isMockLocation,
+        isDeviceRooted: false,
+        biometricVerified: coords.biometricVerified,
+        clientTimestamp,
+        branchId: assignedBranchId,
+        workMode: 'OFFICE',
+        deviceId: proof.deviceId,
+        punchSignature: proof.punchSignature,
+      });
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      if (error instanceof BackendApiError && error.offline) {
+        await queueOfflinePunch(
+          await sealOfflinePunch(authToken, employeeProfile.id, DEVICE_PLATFORM, {
+            action: nextType,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            accuracyMeters: coords.accuracyMeters,
+            branchId: assignedBranchId,
+            timestampIso: clientTimestamp,
+          }),
+        );
+        return;
       }
+      showError(
+        error instanceof Error ? error.message : 'Unable to save this break punch.',
+      );
     }
   };
 
@@ -424,17 +538,23 @@ function MacqHRApp() {
       try {
         await decideLeaveToBackend(authToken, id, decision === 'Approved' ? 'APPROVED' : 'REJECTED');
         await refreshMobileApiData(authToken, userRole);
+        showSuccess(
+          decision === 'Approved'
+            ? lang === 'ar'
+              ? 'تمت الموافقة على الطلب.'
+              : 'Request approved.'
+            : lang === 'ar'
+              ? 'تم رفض الطلب.'
+              : 'Request rejected.'
+        );
       } catch (error) {
-        setNotifications((prev) => [
-          {
-            id: `approval-error-${Date.now()}`,
-            title: 'Approval was not saved',
-            body: error instanceof Error ? error.message : 'Please try again.',
-            timeAgo: 'Just now',
-            read: false,
-          },
-          ...prev,
-        ]);
+        showError(
+          error instanceof Error
+            ? error.message
+            : lang === 'ar'
+              ? 'تعذر حفظ القرار. حاول مجددًا.'
+              : 'Approval was not saved. Please try again.'
+        );
       }
       return;
     }
@@ -569,6 +689,8 @@ function MacqHRApp() {
       setActiveScreen('approvals');
     } else if (moduleId === 'attendance') {
       setActiveScreen('attendance');
+    } else if (moduleId === 'performance') {
+      setActiveScreen('performance');
     } else {
       setActiveSubModal(moduleId);
     }
@@ -616,17 +738,19 @@ function MacqHRApp() {
           attachmentUrl: payload.attachmentUrl,
         });
         await refreshMobileApiData(authToken, userRole);
+        showSuccess(
+          lang === 'ar'
+            ? 'تم إرسال طلب الإجازة للمراجعة.'
+            : 'Leave request sent for approval.'
+        );
       } catch (error) {
-        setNotifications((prev) => [
-          {
-            id: `leave-error-${Date.now()}`,
-            title: 'Leave request was not submitted',
-            body: error instanceof Error ? error.message : 'Please try again.',
-            timeAgo: 'Just now',
-            read: false,
-          },
-          ...prev,
-        ]);
+        showError(
+          error instanceof Error
+            ? error.message
+            : lang === 'ar'
+              ? 'تعذر إرسال طلب الإجازة. حاول مجددًا.'
+              : 'Leave request was not submitted. Please try again.'
+        );
         return;
       }
     }
@@ -656,14 +780,6 @@ function MacqHRApp() {
     ]);
 
     setRequestTimeOffVisible(false);
-  };
-
-  const handleToggleTask = (taskId: string) => {
-    setTasks((prev) =>
-      prev.map((tItem) =>
-        tItem.id === taskId ? { ...tItem, completed: !tItem.completed } : tItem
-      )
-    );
   };
 
   const handleAddFinancialTransaction = (title: string, amountSar: number) => {
@@ -702,16 +818,63 @@ function MacqHRApp() {
     }
   };
 
-  const handleQueueOfflinePunch = (punch: OfflineAttendancePunch) => {
-    if (verifyPunchSignature(punch)) {
-      setOfflinePunches((prev) => [punch, ...prev]);
-    }
+  const queueOfflinePunch = async (punch: OfflineAttendancePunch) => {
+    const sealed = !punch.signatureHash || (await verifySealedPunch(employeeProfile.id, punch));
+    if (!sealed) return false;
+    setOfflinePunches((prev) => [punch, ...prev]);
+    return true;
   };
 
-  const handleSyncOfflinePunches = () => {
-    setOfflinePunches((prev) =>
-      prev.map((p) => (verifyPunchSignature(p) ? { ...p, synced: true } : p))
-    );
+  const handleSyncOfflinePunches = async () => {
+    if (!authToken) {
+      showError('Your session has expired. Please sign in again.');
+      return;
+    }
+    const pending = offlinePunches.filter((p) => !p.synced);
+    if (pending.length === 0) return;
+
+    try {
+      const result = await syncOfflinePunches(
+        authToken,
+        pending.map(toOfflineSyncItem),
+      );
+      const accepted = new Set(
+        result.results.filter((r) => r.status === 'ACCEPTED').map((r) => r.queueId),
+      );
+      const reasons = new Map(
+        result.results
+          .filter((r) => r.status === 'REJECTED')
+          .map((r) => [r.queueId, r.reason]),
+      );
+      setOfflinePunches((prev) =>
+        prev
+          .filter((p) => !accepted.has(p.id))
+          .map((p) => ({ ...p, synced: false }))
+      );
+      const rejected = result.rejected;
+      if (rejected === 0) {
+        showSuccess(
+          lang === 'ar'
+            ? `تمت مزامنة ${result.accepted} بصمة.`
+            : `${result.accepted} offline punch${result.accepted === 1 ? '' : 'es'} synced.`,
+        );
+      } else {
+        const firstReason =
+          pending
+            .map((p) => reasons.get(p.id))
+            .find((reason): reason is string => Boolean(reason)) || 'Rejected by the server.';
+        showError(
+          lang === 'ar'
+            ? `تمت مزامنة ${result.accepted} ورفض ${rejected}. ${firstReason}`
+            : `${result.accepted} synced, ${rejected} rejected. ${firstReason}`,
+        );
+      }
+      await refreshMobileApiData(authToken, userRole);
+    } catch (error) {
+      showError(
+        error instanceof Error ? error.message : 'Unable to sync offline punches.',
+      );
+    }
   };
 
   const handleToggleMicrosoftSso = () => {
@@ -738,6 +901,7 @@ function MacqHRApp() {
   };
 
   const handleLogout = () => {
+    clearToasts();
     setIsAuthenticated(false);
     setAuthSession(null);
     setAuthToken(null);
@@ -781,7 +945,7 @@ function MacqHRApp() {
           onPress={() => setShowOpeningSplash(false)}
           style={[
             styles.lockScreen,
-            { backgroundColor: MACQUIRES_PALETTE.oxfordBlue },
+            { backgroundColor: SHIFTLY_PALETTE.brandNavy },
           ]}
         >
           <StatusBar barStyle="light-content" />
@@ -794,7 +958,7 @@ function MacqHRApp() {
             forceLightWordmark={true}
           />
           <View style={{ position: 'absolute', bottom: 56, alignItems: 'center' }}>
-            <ActivityIndicator size="small" color={MACQUIRES_PALETTE.orangePantone} />
+            <ActivityIndicator size="small" color={SHIFTLY_PALETTE.brandTeal} />
             <Text
               style={{
                 color: '#94A3B8',
@@ -821,8 +985,8 @@ function MacqHRApp() {
             styles.webOuterFrame,
             {
               backgroundColor: darkMode
-                ? MACQUIRES_PALETTE.oxfordBlue
-                : '#DCE3EC',
+                ? SHIFTLY_PALETTE.surfaceCanvasDark
+                : SHIFTLY_PALETTE.borderLight,
             },
           ]}
         >
@@ -852,7 +1016,7 @@ function MacqHRApp() {
         <View
           style={[
             styles.webOuterFrame,
-            { backgroundColor: darkMode ? MACQUIRES_PALETTE.oxfordBlue : '#DCE3EC' },
+            { backgroundColor: darkMode ? SHIFTLY_PALETTE.surfaceCanvasDark : SHIFTLY_PALETTE.borderLight },
           ]}
         >
           <SafeAreaView
@@ -924,8 +1088,8 @@ function MacqHRApp() {
           styles.webOuterFrame,
           {
             backgroundColor: darkMode
-              ? MACQUIRES_PALETTE.oxfordBlue
-              : '#DCE3EC',
+              ? SHIFTLY_PALETTE.surfaceCanvasDark
+              : SHIFTLY_PALETTE.borderLight,
           },
         ]}
       >
@@ -953,6 +1117,14 @@ function MacqHRApp() {
                  subordinatesAttendance={subordinatesAttendance}
                 onBack={() => setActiveScreen('main')}
               />
+            ) : activeScreen === 'performance' ? (
+              <PerformanceScreen
+                colors={colors}
+                lang={lang}
+                token={authSession?.token}
+                currentUserId={authSession?.profile?.id}
+                onBack={() => setActiveScreen('main')}
+              />
             ) : activeBottomTab === 'clock' ? (
               <ClockInScreen
                 colors={colors}
@@ -973,7 +1145,6 @@ function MacqHRApp() {
                 onOpenAttendanceHistory={() => setActiveScreen('attendance')}
                 onBackToDashboard={() => setActiveBottomTab('dashboard')}
                 onSecurityAuditEvent={handleSecurityAuditEvent}
-                onQueueOfflinePunch={handleQueueOfflinePunch}
               />
             ) : (
               <DashboardScreen
@@ -1074,7 +1245,6 @@ function MacqHRApp() {
             }
             onToggleBiometricLock={() => setBiometricLocked(true)}
             onSwitchModal={(modal) => setActiveSubModal(modal)}
-            onToggleTask={handleToggleTask}
             onAddFinancialTransaction={handleAddFinancialTransaction}
             onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
             onToggleMicrosoftSso={handleToggleMicrosoftSso}
@@ -1122,6 +1292,8 @@ function MacqHRApp() {
             }}
           />
         </SafeAreaView>
+
+        <ToastHost colors={colors} isRTL={isRTL} />
       </View>
     </SafeAreaProvider>
   );

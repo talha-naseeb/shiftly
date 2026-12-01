@@ -1,12 +1,12 @@
 # MacqHR Delivery Tracker
 
-> **Status**: Product Phases 1–12 implemented and approved through Gate G7 (`8867161` on `main`). Phase 13 (Multi-Tenant B2B SaaS Workspaces — Schema, Scoping, Auth/Register/Switching, Invites, SSO, Entitlements, Mobile & Web Admin Workspace UI) implemented on `development` branch; Gate G8 manual sign-off pending.
-> **Product strategy**: Single-company v1 on `main` (Phases 6–12); Phase 13 on `development` enables opt-in Multi-Tenant B2B SaaS Workspaces (`Workspace`, `Membership`, self-service registration, per-tenant SSO, seat billing).
-> **Verification**: 65 mobile tests; 148 backend unit tests in 19 suites plus `nest build`; 91 isolated-database API tests in 11 suites; 29 admin Vitest tests in 7 suites; admin production build passing (`npm run verify:all` green on 2026-11-11).
-> **Release status**: `main` at `8867161` (G7 signed). Phase 13 complete on `development`, awaiting Gate G8 sign-off before merge to `main`.
+> **Status**: Product Phases 1–13 implemented and approved through Gate G8 ([phase-13.md](docs/qa/gates/phase-13.md)). Phase 14 (Platform Super Admin Control Plane separation) is implemented and automated-verified on `development`; Gate G9 manual sign-off pending.
+> **Product strategy**: Single-company v1 (Phases 6–12) + Multi-Tenant B2B SaaS Workspaces (Phase 13) + Platform Super Admin Control Plane (Phase 14) on `development`.
+> **Verification**: 65 mobile tests; 158 backend unit tests in 22 suites plus `nest build`; 93 isolated-database API tests in 13 suites; 31 admin Vitest tests in 8 suites; admin production build passing (`npm run verify:all` green on 2026-11-14).
+> **Release status**: Phases 1–13 gated through G8. Phase 14 complete on `development`, awaiting Talha's Gate G9 sign-off in `docs/qa/gates/phase-14.md` before push/merge to `main`.
 > **Approver**: Talha. Every delivery phase requires a SHA-bound manual gate.
 > **Forward plan**: [docs/prd/README.md](docs/prd/README.md) · **Tests**: [docs/prd/test-plan.md](docs/prd/test-plan.md) · **Review**: [docs/prd/document-review.md](docs/prd/document-review.md)
-> **Last updated**: 2026-11-11
+> **Last updated**: 2026-11-14
 
 ## Legend
 
@@ -60,7 +60,10 @@ The detailed modules, rules, risks, and decisions are in the [PRD](docs/prd/READ
 | **10** | Admin console & notifications | M6, M7.1–M7.2 | Employee/attendance/leave admin complete; reports; audit viewer; persisted notifications and push | G5 | `[x]` Approved at G5 (`646a6c6`) |
 | **11** | Payroll, integrations & release | M7.3–M7.7, M8, M10 | Payroll run + WPS validation; Teams/Outlook dispatch; EAS builds; pinning; monitoring/backup; store/MDM | G6 | `[x]` Approved at G6 (`c6ab9d7`) |
 | **12** | Allowances, claims & document vault | M11 | Receipt-backed reimbursement claims (Medical, Insurance, Petrol, Wi-Fi) with policy limits & payroll integration; two-stage approval (with direct-to-HR privacy option for Medical/Insurance); employee profile Document Vault (ID/Iqama/CNIC, Passport, Insurance Card, Contracts with expiry alerts) | G7 | `[x]` Approved at G7 (`58b5ec5`) |
-| **13+** | Multi-tenant SaaS workspaces | Account model D1–D5 | Upgrade single-company MacqHR into multi-tenant B2B SaaS (`Workspace`, `Membership`, per-tenant SSO, Platform Super Admin & seat billing) | G8 | `[/]` Backend, Registration, Mobile & Web Admin Workspace UI verified on `development`; Gate G8 manual sign-off pending |
+| **13** | Multi-tenant SaaS workspaces | Account model D1–D5 | Upgrade single-company MacqHR into multi-tenant B2B SaaS (`Workspace`, `Membership`, per-tenant SSO, seat limits & invites) | G8 | `[x]` Approved at G8 (`2919544`) |
+| **14** | Platform Super Admin control plane | Platform admin separation | Separate platform-level workspace/tenant management (`PlatformWorkspacesView`, `PlatformAdminGuard`, `/api/platform/workspaces`) from client workspaces | G9 | `[/]` Implemented & `verify:all` green on `development`; Gate G9 manual sign-off pending |
+| **15** | ZenHR+ Enterprise & AI Copilot | Stage A+B+C roadmap | Prod Swagger lock, seat-limit enforcement on hire/reactivate, Shifts & OT, KSA+UAE EOSB/GOSI/GPSSA, Onboarding/Offboarding checklists, Payroll Anomaly Guard, AI HR Copilot & Web Admin UI | G10 | `[/]` Implemented & `verify:all` green on `development`; Gate G10 manual sign-off pending |
+| **16** | Three-Tier Surface Separation & QA Polish | 3-Tier SaaS UX & QA Audit | Separate Client Mobile App, Client Company Web Admin (Macquires HR), and Shiftly Owner Super Admin Console; resolve QA browser-audit gaps (dropdowns, checklist/shift UI actions, mobile notifications & FAB overlap, env routing) | G11 | `[ ]` Planned & in progress on `development` |
 
 ---
 
@@ -150,7 +153,7 @@ Verification on 2026-11-04 (`npm run verify:all`):
 | M4.9 Web Admin Attendance View overhaul | Done | `web-admin/src/components/AttendanceView.tsx`: Subtabs (Live Radar, Exceptions Review, Remote Requests), resolve exceptions modal, approve/reject remote requests |
 | M4.10 Mobile App Break & Workday Timers | Done | `App.tsx`, `src/services/backendApi.ts`: Live break toggle (`Take Break` / `End Break`), workday and break elapsed duration calculation, punch synchronization |
 
-### G3 manual checklist (awaiting sign-off)
+### G3 manual checklist (historical log — signed in [docs/qa/gates/phase-8.md](docs/qa/gates/phase-8.md))
 
 Do not tick any box until the case has actually been run. Copy [docs/qa/gates/TEMPLATE.md](docs/qa/gates/TEMPLATE.md) to `docs/qa/gates/phase-8.md` **only after** this checklist is executed and signed. Cases are defined in [docs/prd/test-plan.md](docs/prd/test-plan.md).
 
@@ -202,7 +205,7 @@ Known Phase 7B limitations, for the G2 gate:
 - The admin console still has no refresh token, so a 15-minute access token ends the session and unsaved drawer edits are lost.
 - The "manager with pending approvals" warning is informational only: `GET /api/employees/:id/pending-approvals` counts the queue and `DeactivateEmployeeDialog` shows it, but deactivation is not blocked by it.
 
-### G2 manual checklist (not executed)
+### G2 manual checklist (historical log — signed in [docs/qa/gates/phase-7.md](docs/qa/gates/phase-7.md))
 
 Do not tick any box until the case has actually been run. Copy [docs/qa/gates/TEMPLATE.md](docs/qa/gates/TEMPLATE.md) to `docs/qa/gates/phase-7.md` **only after** this checklist is executed and signed; the record is bound to the gate commit SHA, so any later fix commit invalidates it. Cases are defined in [docs/prd/test-plan.md](docs/prd/test-plan.md).
 

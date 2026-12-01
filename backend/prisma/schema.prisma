@@ -83,6 +83,15 @@ enum LocationVerdict {
   UNVERIFIED
 }
 
+// Phase B: server-side verdict on the device evidence attached to a punch.
+// A punch is only ever VERIFIED when the server validated the payload itself.
+enum AttestationStatus {
+  VERIFIED
+  UNATTESTED
+  FAILED
+  REPLAYED
+}
+
 enum RemoteRequestStatus {
   PENDING
   APPROVED
@@ -97,6 +106,11 @@ enum ExceptionType {
   LATE_DECLARATION
   LOW_ACCURACY_CHECKOUT
   UNVERIFIED_CHECKOUT
+  // Phase B: evidence-driven exceptions
+  UNATTESTED_PUNCH
+  ATTESTATION_FAILED
+  REPLAYED_PUNCH
+  CLIENT_TRUST_SIGNAL
 }
 
 enum ExceptionSeverity {
@@ -157,6 +171,7 @@ model User {
   remoteLocation     String? // e.g. "Lahore, Pakistan (Remote Hub)"
   isAttendanceExempt Boolean @default(false) // e.g. Executive Super Admins
   canAccessWebAdmin  Boolean @default(false) // True for SUPER_ADMIN & HR_ADMIN
+  isPlatformAdmin    Boolean @default(false) // True only for Shiftly SaaS operators
 
   // Authentication & Session Security
   mustChangePassword  Boolean   @default(false)
@@ -205,6 +220,7 @@ model User {
   salaryRecords       EmployeeSalaryRecord[]
   notifications       Notification[]         @relation("UserNotifications")
   deviceTokens        DeviceToken[]          @relation("UserDeviceTokens")
+  deviceRegistrations DeviceRegistration[]   @relation("UserDeviceRegistrations")
   payslips            Payslip[]
   preparedPayrollRuns PayrollRun[]           @relation("PayrollPreparedBy")
   reviewedPayrollRuns PayrollRun[]           @relation("PayrollReviewedBy")
@@ -218,6 +234,18 @@ model User {
   uploadedDocuments   EmployeeDocument[]     @relation("DocumentUploader")
   memberships         Membership[]           @relation("UserMemberships")
   authIdentities      AuthIdentity[]         @relation("UserAuthIdentities")
+  shiftAssignments    ShiftAssignment[]      @relation("UserShiftAssignments")
+  onboardingTasks     OnboardingTask[]       @relation("UserOnboardingTasks")
+  completedTasks      OnboardingTask[]       @relation("TaskCompletedBy")
+  createdPerformanceCycles     PerformanceCycle[]      @relation("PerformanceCycleCreator")
+  performanceGoalsOwned        PerformanceGoal[]       @relation("PerformanceGoalOwner")
+  createdPerformanceGoals      PerformanceGoal[]       @relation("PerformanceGoalCreator")
+  performanceEvaluations       PerformanceEvaluation[] @relation("PerformanceEvaluationSubject")
+  managedPerformanceEvals      PerformanceEvaluation[] @relation("PerformanceEvaluationManager")
+  calibratedPerformanceEvals   PerformanceEvaluation[] @relation("PerformanceEvaluationCalibrator")
+  performanceFeedbackAbout     PerformanceFeedback[]   @relation("PerformanceFeedbackSubject")
+  performanceFeedbackGiven     PerformanceFeedback[]   @relation("PerformanceFeedbackReviewer")
+  requestedPerformanceFeedback PerformanceFeedback[]   @relation("PerformanceFeedbackRequester")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -225,15 +253,19 @@ model User {
   @@index([role])
   @@index([managerId])
   @@index([branchId])
+  @@index([reportsToId])
+  @@index([department])
+  @@index([isActive, department])
+  @@index([isActive, branchId])
 }
 
 model Branch {
   id                   String     @id @default(uuid())
   workspaceId          String?
   workspace            Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
-  name                 String     @unique
+  name                 String
   nameAr               String
-  code                 String?    @unique
+  code                 String?
   city                 String
   cityAr               String
   address              String?
@@ -247,11 +279,15 @@ model Branch {
 
   users      User[]
   attendance AttendanceRecord[]
+  performanceGoals PerformanceGoal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, name])
+  @@unique([workspaceId, code])
   @@index([workspaceId])
+  @@index([workspaceId, isActive])
 }
 
 model AttendanceRecord {
@@ -286,6 +322,14 @@ model AttendanceRecord {
   wifiBssid         String?
   biometricVerified Boolean @default(true)
 
+  // Phase B: server-verified device evidence. The booleans above are retained as
+  // reported client signals only; this block carries the verdict the server derived.
+  attestationStatus    AttestationStatus   @default(UNATTESTED)
+  attestationReason    String?
+  attestationProvider  String?
+  deviceRegistrationId String?
+  deviceRegistration   DeviceRegistration? @relation(fields: [deviceRegistrationId], references: [id], onDelete: SetNull)
+
   // Location event metadata
   clientEventId      String?
   reasonCode         String?
@@ -316,6 +360,10 @@ model AttendanceRecord {
   @@index([userId])
   @@index([status])
   @@index([dayId])
+  @@index([workspaceId, dateIso])
+  @@index([userId, timestamp])
+  @@index([workspaceId, attestationStatus])
+  @@unique([userId, clientEventId])
 }
 
 model AttendanceDay {
@@ -342,6 +390,8 @@ model AttendanceDay {
   lastCheckOutAt     DateTime?
   workingMinutes     Int              @default(0)
   breakMinutes       Int              @default(0)
+  lateMinutes        Int              @default(0)
+  overtimeMinutes    Int              @default(0)
   openExceptionCount Int              @default(0)
 
   events     AttendanceRecord[]
@@ -354,6 +404,7 @@ model AttendanceDay {
   @@index([workspaceId, dateIso])
   @@index([dateIso])
   @@index([status])
+  @@index([workspaceId, status])
 }
 
 model RemoteWorkRequest {
@@ -418,6 +469,7 @@ model AttendanceException {
 
   @@index([dayId])
   @@index([status])
+  @@index([status, createdAt])
 }
 
 model LeaveBalance {
@@ -502,6 +554,8 @@ model LeaveRequest {
   @@index([status])
   @@index([stage])
   @@index([startDate, endDate])
+  @@index([workspaceId, status])
+  @@index([userId, createdAt])
 }
 
 model LeaveBalanceLedger {
@@ -530,14 +584,17 @@ model LeaveBalanceLedger {
 }
 
 model CompanyHoliday {
-  id        String   @id @default(uuid())
-  name      String
-  nameAr    String?
-  dateIso   String   @unique // YYYY-MM-DD
-  isOffDay  Boolean  @default(true)
-  country   String   @default("SA")
-  createdAt DateTime @default(now())
+  id          String     @id @default(uuid())
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  name        String
+  nameAr      String?
+  dateIso     String // YYYY-MM-DD
+  isOffDay    Boolean    @default(true)
+  country     String     @default("SA")
+  createdAt   DateTime   @default(now())
 
+  @@unique([workspaceId, dateIso])
   @@index([dateIso])
 }
 
@@ -574,6 +631,7 @@ model AuditLog {
   @@index([workspaceId])
   @@index([actorUserId])
   @@index([action])
+  @@index([workspaceId, createdAt])
 }
 
 model AuthSession {
@@ -653,6 +711,12 @@ enum NotificationType {
   LEAVE_CANCELLED
   ATTENDANCE_ALERT
   SYSTEM
+  // Phase G: performance cycle stage-change notifications (persisted in-app
+  // and dispatched as PUSH outbox events by NotificationsService).
+  PERFORMANCE_CYCLE_OPENED
+  PERFORMANCE_MANAGER_REVIEW_DUE
+  PERFORMANCE_RESULTS_RELEASED
+  PERFORMANCE_FEEDBACK_REQUESTED
 }
 
 enum DevicePlatform {
@@ -692,6 +756,36 @@ model DeviceToken {
   @@index([userId])
 }
 
+// Phase B: a device the app enrolled, holding only the digest of its enrolment
+// secret so a database read cannot mint punch signatures.
+model DeviceRegistration {
+  id String @id @default(uuid())
+
+  workspaceId String?
+  workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  userId String
+  user   User   @relation("UserDeviceRegistrations", fields: [userId], references: [id], onDelete: Cascade)
+
+  deviceId    String
+  platform    DevicePlatform
+  secretHash     String
+  secretEncrypted String
+  enrolledAt  DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  revokedAt   DateTime?
+  revokedById String?
+
+  attendanceRecords AttendanceRecord[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, deviceId])
+  @@index([workspaceId])
+  @@index([userId, revokedAt])
+}
+
 enum PayrollRunStatus {
   PREPARED
   REVIEWED
@@ -702,7 +796,7 @@ model PayrollRun {
   id          String           @id @default(uuid())
   workspaceId String?
   workspace   Workspace?       @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
-  period      String           @unique // YYYY-MM
+  period      String // YYYY-MM
   status      PayrollRunStatus @default(PREPARED)
 
   currency                String @default("SAR")
@@ -741,8 +835,10 @@ model PayrollRun {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([workspaceId, period])
   @@index([workspaceId])
   @@index([status])
+  @@index([workspaceId, status])
 }
 
 model Payslip {
@@ -820,18 +916,27 @@ enum IntegrationProvider {
   TEAMS
   OUTLOOK
   ENTRA_SSO
+  // Phase C: the outbox table is the generic durable queue, so the two outbound
+  // channels that were previously faked as instantly-delivered emails are now
+  // first-class providers with real retry state.
+  EMAIL
+  PUSH
 }
 
 enum IntegrationEventStatus {
   PENDING
+  RUNNING
   DELIVERED
   FAILED
+  DEAD
   CANCELLED
 }
 
 model IntegrationConfig {
   id                String              @id @default(uuid())
-  provider          IntegrationProvider @unique
+  workspaceId       String?
+  workspace         Workspace?          @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  provider          IntegrationProvider
   enabled           Boolean             @default(true)
   webhookUrl        String?
   tenantId          String?
@@ -840,6 +945,9 @@ model IntegrationConfig {
   lastFailureAt     DateTime?
   lastErrorMessage  String?
   updatedAt         DateTime            @updatedAt
+
+  @@unique([workspaceId, provider])
+  @@index([workspaceId])
 }
 
 model IntegrationOutboxEvent {
@@ -848,9 +956,19 @@ model IntegrationOutboxEvent {
   provider          IntegrationProvider
   eventType         String
   resourceId        String
+  // Tenant attribution for the admin outbox views (Phase D). Filled from the
+  // payload's workspaceId by a database trigger (see the
+  // 20261130120000_outbox_workspace_scope migration); NULL rows predate
+  // attribution and stay visible to the platform operator only.
+  workspaceId       String?
+  workspace         Workspace?             @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   payloadJson       Json
   status            IntegrationEventStatus @default(PENDING)
   attempts          Int                    @default(0)
+  // Retry backoff gate: the worker only claims rows whose runAt has passed.
+  runAt             DateTime               @default(now())
+  lockedAt          DateTime?
+  maxAttempts       Int                    @default(5)
   externalMessageId String?
   lastError         String?
   deliveredAt       DateTime?
@@ -858,7 +976,9 @@ model IntegrationOutboxEvent {
   updatedAt         DateTime               @updatedAt
 
   @@index([provider, status])
+  @@index([status, runAt])
   @@index([resourceId])
+  @@index([workspaceId, status])
 }
 
 enum ClaimCategory {
@@ -884,13 +1004,18 @@ enum ClaimStage {
 
 model ReimbursementPolicy {
   id                String        @id @default(uuid())
-  category          ClaimCategory @unique
+  workspaceId       String?
+  workspace         Workspace?    @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  category          ClaimCategory
   monthlyCapHalalas Int
   annualCapHalalas  Int
   requiresReceipt   Boolean       @default(true)
   allowDirectToHr   Boolean       @default(false)
   isActive          Boolean       @default(true)
   updatedAt         DateTime      @updatedAt
+
+  @@unique([workspaceId, category])
+  @@index([workspaceId])
 }
 
 model ReimbursementClaim {
@@ -937,6 +1062,8 @@ model ReimbursementClaim {
   @@index([userId, period])
   @@index([status, stage])
   @@index([payrollRunId])
+  @@index([workspaceId, status])
+  @@index([workspaceId, period])
 }
 
 enum DocumentType {
@@ -984,6 +1111,8 @@ model EmployeeDocument {
   @@index([userId, documentType])
   @@index([status])
   @@index([expiryDateIso])
+  @@index([workspaceId, status])
+  @@index([workspaceId, expiryDateIso])
 }
 
 // ============================================================================
@@ -1069,6 +1198,7 @@ model Workspace {
   subscription        Subscription?
   branches            Branch[]
   attendanceRecords   AttendanceRecord[]
+  deviceRegistrations DeviceRegistration[]
   attendanceDays      AttendanceDay[]
   leaveBalances       LeaveBalance[]
   leaveRequests       LeaveRequest[]
@@ -1077,6 +1207,17 @@ model Workspace {
   payrollRuns         PayrollRun[]
   reimbursementClaims ReimbursementClaim[]
   employeeDocuments   EmployeeDocument[]
+  companyHolidays     CompanyHoliday[]
+  reimbursementPolicies ReimbursementPolicy[]
+  integrationConfigs  IntegrationConfig[]
+  integrationOutboxEvents IntegrationOutboxEvent[]
+  shifts              Shift[]
+  shiftAssignments    ShiftAssignment[]
+  onboardingTasks     OnboardingTask[]
+  performanceCycles       PerformanceCycle[]
+  performanceGoals        PerformanceGoal[]
+  performanceEvaluations  PerformanceEvaluation[]
+  performanceFeedback     PerformanceFeedback[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1205,6 +1346,216 @@ model Subscription {
   currentPeriodEnd   DateTime?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
+}
+
+model Shift {
+  id                       String     @id @default(uuid())
+  workspaceId              String?
+  workspace                Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name                     String
+  startTime                String     @default("09:00")
+  endTime                  String     @default("17:00")
+  graceMinutes             Int        @default(15)
+  overtimeThresholdMinutes Int        @default(30)
+  isDefault                Boolean    @default(false)
+  assignments              ShiftAssignment[]
+  createdAt                DateTime   @default(now())
+  updatedAt                DateTime   @updatedAt
+
+  @@index([workspaceId, isDefault])
+}
+
+model ShiftAssignment {
+  id            String     @id @default(uuid())
+  workspaceId   String?
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User       @relation("UserShiftAssignments", fields: [userId], references: [id], onDelete: Cascade)
+  shiftId       String
+  shift         Shift      @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime   @default(now())
+  effectiveTo   DateTime?
+  createdAt     DateTime   @default(now())
+
+  @@index([userId, effectiveFrom])
+  @@index([workspaceId, userId])
+}
+
+model OnboardingTask {
+  id            String     @id @default(uuid())
+  workspaceId   String?
+  workspace     Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User       @relation("UserOnboardingTasks", fields: [userId], references: [id], onDelete: Cascade)
+  flow          String     @default("ONBOARDING")
+  title         String
+  category      String     @default("HR")
+  status        String     @default("PENDING")
+  dueDate       DateTime?
+  completedAt   DateTime?
+  completedById String?
+  completedBy   User?      @relation("TaskCompletedBy", fields: [completedById], references: [id], onDelete: SetNull)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([userId, flow, status])
+  @@index([workspaceId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Phase G: Performance Management (PRD-next-phases.md §Phase G)
+// Goals/OKRs (company -> team -> individual), review cycles with a staged
+// state machine, self + manager evaluations, 360 feedback and HR calibration.
+// Visibility is enforced in PerformanceService: an employee only ever sees
+// their own rows, and manager/final fields are only shaped into a response
+// once the cycle is RELEASED.
+// ---------------------------------------------------------------------------
+
+enum PerformanceCycleStatus {
+  DRAFT
+  SELF_REVIEW
+  MANAGER_REVIEW
+  CALIBRATION
+  RELEASED
+  CLOSED
+}
+
+enum PerformanceGoalLevel {
+  COMPANY
+  TEAM
+  INDIVIDUAL
+}
+
+enum PerformanceGoalStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum PerformanceFeedbackStatus {
+  REQUESTED
+  SUBMITTED
+}
+
+model PerformanceCycle {
+  id          String                 @id @default(uuid())
+  workspaceId String
+  workspace   Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  periodStart DateTime
+  periodEnd   DateTime
+  status      PerformanceCycleStatus @default(DRAFT)
+  createdById String
+  createdBy   User                   @relation("PerformanceCycleCreator", fields: [createdById], references: [id])
+  releasedAt  DateTime?
+  closedAt    DateTime?
+
+  goals       PerformanceGoal[]
+  evaluations PerformanceEvaluation[]
+  feedback    PerformanceFeedback[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, status])
+}
+
+model PerformanceGoal {
+  id           String                @id @default(uuid())
+  workspaceId  String
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId      String?
+  cycle        PerformanceCycle?     @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  level        PerformanceGoalLevel
+  title        String
+  description  String?
+  target       String?
+  targetValue  Float?
+  currentValue Float?
+  unit         String?
+  weight       Int                   @default(100)
+  period       String
+  status       PerformanceGoalStatus @default(ACTIVE)
+
+  ownerUserId String?
+  owner       User?   @relation("PerformanceGoalOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  branchId    String?
+  branch      Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  department  String?
+
+  parentId String?
+  parent   PerformanceGoal?  @relation("PerformanceGoalHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children PerformanceGoal[] @relation("PerformanceGoalHierarchy")
+
+  createdById String
+  createdBy   User @relation("PerformanceGoalCreator", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, level])
+  @@index([workspaceId, ownerUserId])
+  @@index([workspaceId, cycleId])
+  @@index([parentId])
+}
+
+model PerformanceEvaluation {
+  id          String           @id @default(uuid())
+  workspaceId String
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId     String
+  cycle       PerformanceCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User             @relation("PerformanceEvaluationSubject", fields: [userId], references: [id], onDelete: Cascade)
+
+  selfRating      Int?
+  selfComments    String?
+  selfSubmittedAt DateTime?
+
+  managerId          String?
+  manager            User?     @relation("PerformanceEvaluationManager", fields: [managerId], references: [id], onDelete: SetNull)
+  managerRating      Int?
+  managerComments    String?
+  managerSubmittedAt DateTime?
+
+  finalRating    Int?
+  finalComments  String?
+  calibratedById String?
+  calibratedBy   User?     @relation("PerformanceEvaluationCalibrator", fields: [calibratedById], references: [id], onDelete: SetNull)
+  calibratedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cycleId, userId])
+  @@index([workspaceId, cycleId])
+  @@index([workspaceId, userId])
+}
+
+model PerformanceFeedback {
+  id             String                    @id @default(uuid())
+  workspaceId    String
+  workspace      Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId        String
+  cycle          PerformanceCycle          @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  subjectUserId  String
+  subject        User                      @relation("PerformanceFeedbackSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  reviewerUserId String
+  reviewer       User                      @relation("PerformanceFeedbackReviewer", fields: [reviewerUserId], references: [id], onDelete: Cascade)
+  requestedById  String
+  requestedBy    User                      @relation("PerformanceFeedbackRequester", fields: [requestedById], references: [id])
+  status         PerformanceFeedbackStatus @default(REQUESTED)
+  rating         Int?
+  comments       String?
+  submittedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cycleId, subjectUserId, reviewerUserId])
+  @@index([workspaceId, cycleId])
+  @@index([workspaceId, reviewerUserId])
+  @@index([workspaceId, subjectUserId])
 }
 
 

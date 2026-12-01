@@ -8,6 +8,7 @@ import type {
 import {
   clearAdminSession,
   getStoredAdminSession,
+  PASSWORD_CHANGE_REQUIRED_EVENT,
   SESSION_EXPIRED_EVENT,
   storeAdminSession,
   type UserSession,
@@ -33,13 +34,36 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError) => {
-    const isSignInAttempt = error.config?.url?.includes('/auth/admin/login');
+    const url = error.config?.url ?? '';
+    const isAuthEndpoint =
+      url.includes('/auth/admin/login') ||
+      url.includes('/auth/register') ||
+      url.includes('/auth/discover') ||
+      url.includes('/auth/change-password');
     const data = error.response?.data as { code?: string } | undefined;
-    if (
-      !isSignInAttempt &&
-      (error.response?.status === 401 ||
-        (error.response?.status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED'))
-    ) {
+    const status = error.response?.status;
+    const isPasswordChangeRequired =
+      status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED';
+    if (!isAuthEndpoint && (status === 401 || isPasswordChangeRequired)) {
+      const headers = error.config?.headers as
+        | { get?: (name: string) => unknown; Authorization?: unknown; authorization?: unknown }
+        | undefined;
+      const rawAuth =
+        typeof headers?.get === 'function'
+          ? headers.get('Authorization')
+          : (headers?.Authorization ?? headers?.authorization);
+      const reqAuth = typeof rawAuth === 'string' ? rawAuth : undefined;
+      const currentToken = getStoredAdminSession()?.token;
+      if (currentToken && reqAuth && reqAuth !== `Bearer ${currentToken}`) {
+        return Promise.reject(error);
+      }
+      if (isPasswordChangeRequired) {
+        // The session is still valid — the account must set a new password
+        // before anything else. Route to the change-password screen; this
+        // is NOT an expired session, so never clear the stored session.
+        window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
+        return Promise.reject(error);
+      }
       clearAdminSession();
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
     }
@@ -121,12 +145,25 @@ export class ApiError extends Error {
   }
 }
 
+export const SERVICE_UNAVAILABLE_MESSAGE =
+  'The service is temporarily unavailable. Please try again in a moment.';
+
 function getApiMessage(error: unknown): string {
   if (error instanceof AxiosError) {
+    const status = error.response?.status;
     const message = error.response?.data?.message;
-    return Array.isArray(message)
-      ? message.join(', ')
-      : message || 'The server could not complete this request.';
+    const text = Array.isArray(message) ? message.join(', ') : message;
+    // Never surface a raw internal error on screen (Prisma invocation text,
+    // stack fragments, DB hostnames) and never show a 5xx body verbatim:
+    // the user gets one friendly, actionable message instead.
+    if (
+      !text ||
+      (status !== undefined && status >= 500) ||
+      /prisma|invocation|database server/i.test(text)
+    ) {
+      return SERVICE_UNAVAILABLE_MESSAGE;
+    }
+    return text;
   }
   return 'Unable to reach the Shiftly API. Check that the backend is running.';
 }
@@ -144,6 +181,17 @@ function assertAdminUser(
   }
 }
 
+function buildSession(data: BackendLoginResponse): UserSession {
+  assertAdminUser(data.user);
+  return {
+    token: data.accessToken,
+    user: data.user,
+    workspace: data.workspace,
+    membership: data.membership,
+    entitlements: data.entitlements,
+  };
+}
+
 export async function loginAdmin(
   email: string,
   password: string,
@@ -153,17 +201,39 @@ export async function loginAdmin(
       '/auth/admin/login',
       { email, password },
     );
-    assertAdminUser(data.user);
-    const session: UserSession = {
-      token: data.accessToken,
-      user: data.user,
-      workspace: data.workspace,
-      membership: data.membership,
-      entitlements: data.entitlements,
-    };
+    const session = buildSession(data);
     storeAdminSession(session);
     return session;
   } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+/**
+ * Completes the forced first-sign-in password change. The endpoint is the
+ * one call a mustChangePassword session may make; on success the server
+ * revokes the old sessions and returns fresh tokens with
+ * mustChangePassword cleared — the returned session replaces the stored
+ * one exactly as a fresh login would.
+ */
+export async function changeAdminPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<UserSession> {
+  try {
+    const { data } = await apiClient.post<BackendLoginResponse>(
+      '/auth/change-password',
+      { currentPassword, newPassword },
+    );
+    const session = buildSession(data);
+    storeAdminSession(session);
+    return session;
+  } catch (error) {
+    if (error instanceof AxiosError && error.response?.status === 401) {
+      throw new ApiError(
+        'Your current password is incorrect. Please try again.',
+      );
+    }
     throw new ApiError(getApiMessage(error));
   }
 }
@@ -211,6 +281,8 @@ interface RawAttendance {
   id: string;
   type: 'CHECK_IN' | 'CHECK_OUT';
   timestamp: string;
+  dateIso?: string | null;
+  workMode?: string | null;
   distanceToBranch: number | null;
   accuracyMeters: number;
   status: string;
@@ -219,6 +291,9 @@ interface RawAttendance {
   isDeviceRooted: boolean;
   biometricVerified: boolean;
   wasOfflineSynced: boolean;
+  attestationStatus?: string | null;
+  attestationReason?: string | null;
+  attestationProvider?: string | null;
   user: { employeeId: string; firstName: string; lastName: string; jobTitle: string };
   branch: { name: string } | null;
 }
@@ -319,6 +394,13 @@ function mapLeave(request: RawLeave): AdminLeaveItem {
   };
 }
 
+/** Local (not UTC) yyyy-mm-dd for a Date — matches the API's dateIso semantics. */
+export function toLocalIsoDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function mapAttendance(record: RawAttendance): LivePunchLog {
   const status =
     record.status === 'VERIFIED'
@@ -333,6 +415,8 @@ function mapAttendance(record: RawAttendance): LivePunchLog {
     jobTitle: record.user.jobTitle,
     branchName: record.branch?.name || 'Unknown branch',
     type: record.type,
+    dateIso: record.dateIso ?? toLocalIsoDate(new Date(record.timestamp)),
+    workMode: record.workMode === 'REMOTE' ? 'REMOTE' : 'OFFICE',
     timestamp: new Date(record.timestamp).toLocaleString('en-SA', {
       dateStyle: 'medium',
       timeStyle: 'short',
@@ -345,7 +429,21 @@ function mapAttendance(record: RawAttendance): LivePunchLog {
     isDeviceRooted: record.isDeviceRooted,
     biometricVerified: record.biometricVerified,
     wasOfflineSynced: record.wasOfflineSynced,
+    attestationStatus: normalizeAttestationStatus(record.attestationStatus),
+    attestationReason: record.attestationReason ?? null,
+    attestationProvider: record.attestationProvider ?? null,
   };
+}
+
+const ATTESTATION_STATUSES = ['VERIFIED', 'UNATTESTED', 'FAILED', 'REPLAYED'] as const;
+
+/** An absent status means the record predates device signing, so it is unattested. */
+export function normalizeAttestationStatus(
+  value: string | null | undefined,
+): LivePunchLog['attestationStatus'] {
+  return (ATTESTATION_STATUSES as readonly string[]).includes(value ?? '')
+    ? (value as LivePunchLog['attestationStatus'])
+    : 'UNATTESTED';
 }
 
 export async function fetchAdminEmployees(): Promise<AdminEmployee[]> {
@@ -380,6 +478,26 @@ export async function fetchAdminLeaves(): Promise<AdminLeaveItem[]> {
 export async function fetchAdminAttendance(): Promise<LivePunchLog[]> {
   try {
     const { data } = await apiClient.get<RawAttendance[]>('/attendance/all?limit=100');
+    return data.map(mapAttendance);
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+/**
+ * Punches for the last `days` calendar days (including today), via the same
+ * /attendance/all endpoint the dashboard stream uses — its ?from=&to= range
+ * filters on the records' dateIso. Powers the dashboard's weekly trend so
+ * every day on the chart is real data, never a projection.
+ */
+export async function fetchAdminAttendanceTrend(days = 7): Promise<LivePunchLog[]> {
+  try {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - (days - 1));
+    const { data } = await apiClient.get<RawAttendance[]>('/attendance/all', {
+      params: { limit: 1000, from: toLocalIsoDate(from), to: toLocalIsoDate(to) },
+    });
     return data.map(mapAttendance);
   } catch (error) {
     throw new ApiError(getApiMessage(error));
@@ -729,6 +847,71 @@ export async function retryFailedIntegrations(): Promise<{
 }> {
   try {
     const { data } = await apiClient.post('/integrations/admin/retry-all');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export interface OutboxJobRecord {
+  id: string;
+  provider: 'TEAMS' | 'OUTLOOK' | 'ENTRA_SSO' | 'EMAIL' | 'PUSH';
+  eventType: string;
+  resourceId: string;
+  status: 'PENDING' | 'RUNNING' | 'DELIVERED' | 'FAILED' | 'DEAD' | 'CANCELLED';
+  attempts: number;
+  maxAttempts: number;
+  runAt: string;
+  lockedAt?: string | null;
+  lastError?: string | null;
+  deliveredAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OutboxQueueStats {
+  pending: number;
+  running: number;
+  delivered: number;
+  failed: number;
+  dead: number;
+}
+
+export async function fetchFailedOutboxJobs(): Promise<OutboxJobRecord[]> {
+  try {
+    const { data } = await apiClient.get<OutboxJobRecord[]>('/queue/jobs');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function fetchOutboxQueueStats(): Promise<OutboxQueueStats> {
+  try {
+    const { data } = await apiClient.get<OutboxQueueStats>('/queue/stats');
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function replayOutboxJob(id: string): Promise<OutboxJobRecord> {
+  try {
+    const { data } = await apiClient.post<OutboxJobRecord>(`/queue/jobs/${id}/replay`);
+    return data;
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+export async function drainOutboxQueue(): Promise<{
+  released: number;
+  claimed: number;
+  delivered: number;
+  failed: number;
+}> {
+  try {
+    const { data } = await apiClient.post('/queue/drain');
     return data;
   } catch (error) {
     throw new ApiError(getApiMessage(error));

@@ -14,6 +14,11 @@ import {
   LeaveDecision,
 } from './dto/leaves.dto';
 import { calculateWorkingDays } from '../../common/utils/leave-calculator.util';
+import {
+  ListQueryOptions,
+  resolveDateTimeRange,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
 import { NotificationsService } from '../notifications/notifications.service';
 import { IntegrationsService } from '../integrations/integrations.service';
 import { NotificationType } from '@prisma/client';
@@ -102,7 +107,7 @@ export class LeavesService {
    * Returns current leave balances for a user, automatically seeding default
    * Saudi labor law quotas if none exist for the active year.
    */
-  async getBalances(userId: string, year?: number) {
+  async getBalances(userId: string, year?: number, workspaceId?: string | null) {
     const currentYear = year || new Date().getFullYear();
     let balances = await this.prisma.leaveBalance.findMany({
       where: { userId, year: currentYear },
@@ -125,6 +130,7 @@ export class LeavesService {
         const created = await this.prisma.leaveBalance.create({
           data: {
             userId,
+            workspaceId: workspaceId ?? null,
             leaveType: quota.leaveType,
             totalDays: quota.totalDays,
             usedDays: 0,
@@ -164,7 +170,11 @@ export class LeavesService {
    * Submits a leave request with two-stage approval routing, Saudi holiday & weekend
    * deduction, half-day calculation, overlap protection, and balance validation.
    */
-  async submitRequest(userId: string, dto: SubmitLeaveRequestDto) {
+  async submitRequest(
+    userId: string,
+    dto: SubmitLeaveRequestDto,
+    workspaceId?: string | null,
+  ) {
     const start = new Date(dto.startDate);
     const end = new Date(dto.endDate);
 
@@ -197,9 +207,13 @@ export class LeavesService {
 
     const country = user.remoteLocation?.includes('Pakistan') ? 'PK' : 'SA';
 
-    // Fetch any company holidays stored in DB
+    // Fetch any company holidays stored in DB (workspace-specific plus
+    // global holidays, which carry workspaceId = null and stay shared)
     const dbHolidays = await this.prisma.companyHoliday.findMany({
-      where: { isOffDay: true },
+      where: {
+        isOffDay: true,
+        OR: [{ workspaceId: workspaceId ?? null }, { workspaceId: null }],
+      },
       select: { dateIso: true },
     });
     const extraHolidays = dbHolidays.map((h) => h.dateIso);
@@ -254,7 +268,7 @@ export class LeavesService {
       });
 
       if (!balance) {
-        await this.getBalances(userId, currentYear);
+        await this.getBalances(userId, currentYear, workspaceId);
         balance = await this.prisma.leaveBalance.findUnique({
           where: {
             userId_leaveType_year: {
@@ -286,6 +300,7 @@ export class LeavesService {
     const leaveRequest = await this.prisma.leaveRequest.create({
       data: {
         userId,
+        workspaceId: workspaceId ?? null,
         type: dto.type,
         startDate: start,
         endDate: end,
@@ -370,6 +385,7 @@ export class LeavesService {
       teamsDispatchResult = await this.integrations.dispatchTeamsAdaptiveCard(
         leaveRequest.id,
         teamsCardPayload,
+        workspaceId,
       );
       if (teamsDispatchResult?.externalMessageId) {
         leaveRequest.teamsAdaptiveCardMessageId =
@@ -396,10 +412,15 @@ export class LeavesService {
   /**
    * Review personal leave requests
    */
-  async getMyRequests(userId: string) {
+  async getMyRequests(userId: string, options?: ListQueryOptions) {
+    // Phase E (WS4): was a silent hard cap of 100 — now the default page,
+    // with ?limit=&offset= paging (see pagination.util).
+    const page = resolveListPagination(options, { defaultLimit: 100 });
     return this.prisma.leaveRequest.findMany({
       where: { userId },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
       include: {
         managerReviewedBy: { select: { id: true, firstName: true, lastName: true } },
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
@@ -410,10 +431,25 @@ export class LeavesService {
   /**
    * Pending requests for Line Managers (Stage 1) or HR/Super Admin (Stage 1 & 2)
    */
-  async getPendingForManager(managerId: string, role: string) {
+  async getPendingForManager(
+    managerId: string,
+    role: string,
+    workspaceId?: string | null,
+    options?: ListQueryOptions,
+  ) {
+    // Phase E (WS4): both branches were hard-capped at 100.
+    const page = resolveListPagination(options, { defaultLimit: 100 });
     if (role === 'HR_ADMIN' || role === 'SUPER_ADMIN') {
+      // HR/Super Admin path is workspace-scoped and fails closed: without a
+      // caller workspace there is no safe tenant filter.
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required to view pending leave requests.',
+        );
+      }
       return this.prisma.leaveRequest.findMany({
         where: {
+          workspaceId,
           status: { in: ['PENDING', 'PENDING_MANAGER', 'PENDING_HR'] },
         },
         include: {
@@ -431,6 +467,8 @@ export class LeavesService {
           managerReviewedBy: { select: { firstName: true, lastName: true } },
         },
         orderBy: { createdAt: 'asc' },
+        take: page.take,
+        skip: page.skip,
       });
     }
 
@@ -461,14 +499,33 @@ export class LeavesService {
         },
       },
       orderBy: { createdAt: 'asc' },
+      take: page.take,
+      skip: page.skip,
     });
   }
 
   /**
    * Returns all leave requests with full stage metadata for the Admin Console
    */
-  async getAllForAdmin() {
+  async getAllForAdmin(
+    workspaceId?: string | null,
+    options?: ListQueryOptions,
+  ) {
+    // Admin console is workspace-scoped and fails closed without a workspace.
+    if (!workspaceId) {
+      throw new ForbiddenException(
+        'Workspace context is required to view leave requests.',
+      );
+    }
+    // Phase E (WS4): was hard-capped at 200; ?from=&to= range-filter on
+    // the leave start date.
+    const page = resolveListPagination(options, { defaultLimit: 200 });
+    const startDateRange = resolveDateTimeRange(options);
     return this.prisma.leaveRequest.findMany({
+      where: {
+        workspaceId,
+        ...(startDateRange ? { startDate: startDateRange } : {}),
+      },
       include: {
         user: {
           select: {
@@ -484,6 +541,8 @@ export class LeavesService {
         hrReviewedBy: { select: { id: true, firstName: true, lastName: true } },
       },
       orderBy: { createdAt: 'desc' },
+      take: page.take,
+      skip: page.skip,
     });
   }
 
@@ -495,6 +554,7 @@ export class LeavesService {
     decisionUserId: string,
     decisionUserRole: string,
     dto: LeaveDecisionDto,
+    workspaceId?: string | null,
   ) {
     const leaveRequest = await this.prisma.leaveRequest.findUnique({
       where: { id: requestId },
@@ -505,6 +565,24 @@ export class LeavesService {
 
     if (!leaveRequest) {
       throw new NotFoundException(`Leave request ${requestId} not found.`);
+    }
+
+    const isHrOrSuperAdmin =
+      decisionUserRole === 'HR_ADMIN' || decisionUserRole === 'SUPER_ADMIN';
+
+    // Tenant isolation: the HR/Super Admin decision path is only valid for
+    // requests in the caller's own workspace (fails closed without one).
+    // The approval transaction below operates on this fetched request, so
+    // verifying it here covers that balance mutation too.
+    if (isHrOrSuperAdmin) {
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR leave decisions.',
+        );
+      }
+      if (leaveRequest.workspaceId !== workspaceId) {
+        throw new NotFoundException(`Leave request ${requestId} not found.`);
+      }
     }
 
     // Self-approval guard (LV-10): A manager cannot approve their own request
@@ -535,9 +613,6 @@ export class LeavesService {
         `Leave request has already been ${leaveRequest.status.toLowerCase()}.`,
       );
     }
-
-    const isHrOrSuperAdmin =
-      decisionUserRole === 'HR_ADMIN' || decisionUserRole === 'SUPER_ADMIN';
 
     // ─── REJECTION BRANCH (LV-08, LV-09) ──────────────────────────────────────
     if (dto.decision === LeaveDecision.REJECTED) {
@@ -795,6 +870,7 @@ export class LeavesService {
       outlookSyncResult = await this.integrations.syncOutlookCalendarEvent(
         finalResult,
         'UPSERT',
+        workspaceId,
       );
       if (outlookSyncResult?.externalMessageId) {
         finalResult.outlookCalendarEventId =
@@ -822,6 +898,7 @@ export class LeavesService {
     userId: string,
     userRole: string,
     dto: CancelLeaveRequestDto,
+    workspaceId?: string | null,
   ) {
     const leaveRequest = await this.prisma.leaveRequest.findUnique({
       where: { id: requestId },
@@ -839,6 +916,19 @@ export class LeavesService {
       throw new ForbiddenException(
         'You do not have authorization to cancel this leave request.',
       );
+    }
+
+    // Tenant isolation: an HR/Super Admin cancelling someone else's request
+    // (the HR bypass) may only do so inside their own workspace.
+    if (leaveRequest.userId !== userId && isHrOrAdmin) {
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR leave cancellations.',
+        );
+      }
+      if (leaveRequest.workspaceId !== workspaceId) {
+        throw new NotFoundException(`Leave request ${requestId} not found.`);
+      }
     }
 
     if (leaveRequest.status === 'CANCELLED') {
@@ -949,6 +1039,7 @@ export class LeavesService {
       outlookCancelResult = await this.integrations.syncOutlookCalendarEvent(
         leaveRequest,
         'DELETE',
+        workspaceId,
       );
       cancelledResult.outlookCalendarEventId = null;
     }
@@ -976,6 +1067,7 @@ export class LeavesService {
     userId: string,
     userRole: string,
     dto: { startDate: string; endDate: string },
+    workspaceId?: string | null,
   ) {
     if (!dto?.startDate || !dto?.endDate) {
       throw new BadRequestException('Both startDate and endDate are required.');
@@ -1007,6 +1099,19 @@ export class LeavesService {
       );
     }
 
+    // Tenant isolation: the HR/Super Admin bypass may only modify requests
+    // inside the caller's own workspace.
+    if (leaveRequest.userId !== userId && isHrOrAdmin) {
+      if (!workspaceId) {
+        throw new ForbiddenException(
+          'Workspace context is required for HR leave changes.',
+        );
+      }
+      if (leaveRequest.workspaceId !== workspaceId) {
+        throw new NotFoundException(`Leave request ${requestId} not found.`);
+      }
+    }
+
     if (
       leaveRequest.status === 'CANCELLED' ||
       leaveRequest.status === 'REJECTED'
@@ -1020,7 +1125,13 @@ export class LeavesService {
       ? 'PK'
       : 'SA';
     const dbHolidays = await this.prisma.companyHoliday.findMany({
-      where: { isOffDay: true },
+      where: {
+        isOffDay: true,
+        OR: [
+          { workspaceId: leaveRequest.workspaceId ?? null },
+          { workspaceId: null },
+        ],
+      },
       select: { dateIso: true },
     });
     const extraHolidays = dbHolidays.map((h) => h.dateIso);
@@ -1126,6 +1237,7 @@ export class LeavesService {
       outlookSync = await this.integrations.syncOutlookCalendarEvent(
         updated,
         'UPSERT',
+        workspaceId,
       );
       if (outlookSync?.externalMessageId) {
         updated.outlookCalendarEventId = outlookSync.externalMessageId;

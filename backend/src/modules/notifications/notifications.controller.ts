@@ -91,7 +91,7 @@ export class NotificationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: MissingAttendanceReminderDto,
   ) {
-    return this.notificationsService.sendMissingAttendanceReminders(dto, user.id);
+    return this.notificationsService.sendMissingAttendanceReminders(dto, user.id, user.workspaceId);
   }
 
   @Post('hr-request')
@@ -105,6 +105,6 @@ export class NotificationsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: HrDocumentRequestDto,
   ) {
-    return this.notificationsService.sendHrDocumentRequest(dto, user.id);
+    return this.notificationsService.sendHrDocumentRequest(dto, user.id, user.workspaceId);
   }
 }

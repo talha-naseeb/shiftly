@@ -22,7 +22,15 @@ export class EmploymentChangesService {
     private audit: AuditService,
   ) {}
 
-  async apply(userId: string, dto: EmploymentChangeDto, actor: AuthenticatedUser) {
+  async apply(
+    userId: string,
+    dto: EmploymentChangeDto,
+    actor: AuthenticatedUser,
+    workspaceId?: string | null,
+  ) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const today = toCompanyDateIso();
     // The DTO accepts a full ISO timestamp; the ledger stores calendar dates.
     const effectiveDate = dto.effectiveDate.slice(0, 10);
@@ -32,7 +40,14 @@ export class EmploymentChangesService {
       );
     }
 
-    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    // The target must be an active member of the caller's workspace; a user
+    // from another workspace is indistinguishable from a missing employee.
+    const user = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
+    });
     if (!user) {
       throw new NotFoundException(`Employee ${userId} not found.`);
     }
@@ -147,7 +162,11 @@ export class EmploymentChangesService {
       // Resolve the branch inside the transaction so one deleted before commit
       // surfaces as the same 400 rather than a Prisma P2025 failure.
       if (dto.type === 'TRANSFER') {
-        const branch = await tx.branch.findUnique({ where: { id: dto.branchId as string } });
+        // Branch has a workspaceId column but findUnique only accepts unique
+        // fields, so scope the lookup with findFirst on id + workspaceId.
+        const branch = await tx.branch.findFirst({
+          where: { id: dto.branchId as string, workspaceId },
+        });
         if (!branch) throw new BadRequestException('The destination branch does not exist.');
       }
       const created = await tx.employmentChange.create({
@@ -201,9 +220,15 @@ export class EmploymentChangesService {
     return { change, employee: safeUser };
   }
 
-  async list(userId: string) {
-    const exists = await this.prisma.user.findUnique({
-      where: { id: userId },
+  async list(userId: string, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    const exists = await this.prisma.user.findFirst({
+      where: {
+        id: userId,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: { id: true },
     });
     if (!exists) throw new NotFoundException(`Employee ${userId} not found.`);

@@ -24,15 +24,24 @@ export class RolesGuard implements CanActivate {
       throw new ForbiddenException('User authentication context is missing.');
     }
 
-    // SUPER_ADMIN has elevated enterprise privileges across all endpoints
-    if (user.role === UserRole.SUPER_ADMIN) {
+    // Phase A RC-1: tenant endpoints authorize on the membership role of
+    // the ACTIVE workspace, not the global User.role. The global role is
+    // only used when the session has no workspace context (personal /
+    // default context). Platform-wide access is gated separately by
+    // PlatformAdminGuard (isPlatformAdmin), not by this guard.
+    const actorRole =
+      user.workspaceId != null
+        ? (user.workspaceRole ?? user.role)
+        : user.role;
+
+    if (actorRole === UserRole.SUPER_ADMIN) {
       return true;
     }
 
-    const hasRole = requiredRoles.includes(user.role);
+    const hasRole = requiredRoles.includes(actorRole);
     if (!hasRole) {
       throw new ForbiddenException(
-        `Access denied. Required role: [${requiredRoles.join(', ')}], current role: ${user.role}`,
+        `Access denied. Required role: [${requiredRoles.join(', ')}], current role: ${actorRole}`,
       );
     }
 

@@ -1,5 +1,5 @@
 import { AsYouType, CountryCode, parsePhoneNumberFromString } from 'libphonenumber-js';
-import { MACQUIRES_PALETTE } from '../theme/colors';
+import { SHIFTLY_PALETTE } from '../theme/colors';
 
 export type AvatarPresetId = 'navy' | 'orange' | 'indigo' | 'bdazzled' | 'dark';
 
@@ -14,38 +14,38 @@ export interface AvatarPreset {
 export const AVATAR_PRESETS: readonly AvatarPreset[] = [
   {
     id: 'navy',
-    labelEn: 'Prussian Navy',
-    labelAr: 'كحلي بروسي',
-    backgroundColor: MACQUIRES_PALETTE.prussianBlue,
-    ringColor: MACQUIRES_PALETTE.orangePantone,
+    labelEn: 'Shiftly Teal',
+    labelAr: 'تيل شيفتلي',
+    backgroundColor: SHIFTLY_PALETTE.brand600,
+    ringColor: SHIFTLY_PALETTE.brandTeal,
   },
   {
     id: 'orange',
-    labelEn: 'Orange Pantone',
-    labelAr: 'برتقالي ماكوايرز',
-    backgroundColor: MACQUIRES_PALETTE.orangePantone,
-    ringColor: MACQUIRES_PALETTE.white,
+    labelEn: 'Emerald Teal',
+    labelAr: 'زمردي تيل',
+    backgroundColor: SHIFTLY_PALETTE.brand500,
+    ringColor: SHIFTLY_PALETTE.white,
   },
   {
     id: 'indigo',
-    labelEn: 'Indigo Dye',
-    labelAr: 'نيلي داكن',
-    backgroundColor: MACQUIRES_PALETTE.indigoDye,
-    ringColor: MACQUIRES_PALETTE.orangePantone,
+    labelEn: 'Deep Pine',
+    labelAr: 'أخضر داكن',
+    backgroundColor: SHIFTLY_PALETTE.brand700,
+    ringColor: SHIFTLY_PALETTE.brand400,
   },
   {
     id: 'bdazzled',
-    labelEn: 'Steel Blue',
-    labelAr: 'أزرق فولاذي',
-    backgroundColor: MACQUIRES_PALETTE.bdazzledBlue,
-    ringColor: MACQUIRES_PALETTE.white,
+    labelEn: 'Executive Slate',
+    labelAr: 'رمادي تنفيذي',
+    backgroundColor: '#1E293B',
+    ringColor: SHIFTLY_PALETTE.white,
   },
   {
     id: 'dark',
-    labelEn: 'Oxford Executive',
-    labelAr: 'أكسفورد تنفيذي',
-    backgroundColor: MACQUIRES_PALETTE.oxfordBlue,
-    ringColor: MACQUIRES_PALETTE.orangePantone,
+    labelEn: 'Shiftly Navy',
+    labelAr: 'كحلي شيفتلي',
+    backgroundColor: SHIFTLY_PALETTE.brandNavy,
+    ringColor: SHIFTLY_PALETTE.brandTeal,
   },
 ] as const;
 

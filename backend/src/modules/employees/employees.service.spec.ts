@@ -5,6 +5,7 @@ import { AuditService } from '../../common/services/audit.service';
 import { SessionService } from '../auth/session.service';
 import { EmployeesService } from './employees.service';
 import { OrganizationGuardService } from './organization-guard.service';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 
 function createPrismaMock() {
   const prisma = {
@@ -18,6 +19,10 @@ function createPrismaMock() {
     },
     leaveRequest: {
       updateMany: jest.fn(),
+    },
+    membership: {
+      // The tenant guard checks an ACTIVE membership before profile access.
+      findFirst: jest.fn().mockResolvedValue({ id: 'membership-1' }),
     },
     $transaction: jest.fn(),
   };
@@ -41,13 +46,15 @@ function buildService() {
   };
   const sessionService = { revokeAllForUser: jest.fn() };
   const audit = createAuditMock();
+  const queue = { enqueue: jest.fn() };
   const service = new EmployeesService(
     prisma as unknown as PrismaService,
     organizationGuard as unknown as OrganizationGuardService,
     sessionService as unknown as SessionService,
     audit as unknown as AuditService,
+    queue as unknown as OutboxQueueService,
   );
-  return { prisma, organizationGuard, sessionService, audit, service };
+  return { prisma, organizationGuard, sessionService, audit, queue, service };
 }
 
 const hrActor = {
@@ -76,6 +83,7 @@ describe('EmployeesService profile access', () => {
     const result = await service.findById('emp-2', {
       id: 'emp-1',
       role: 'EMPLOYEE',
+      workspaceId: 'ws-1',
     });
 
     expect(result).toEqual({
@@ -98,7 +106,7 @@ describe('EmployeesService profile access', () => {
   it('does not give a manager access to compensation', async () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'emp-2' });
 
-    await service.findById('emp-2', { id: 'mgr-1', role: 'MANAGER' });
+    await service.findById('emp-2', { id: 'mgr-1', role: 'MANAGER', workspaceId: 'ws-1' });
 
     const query = prisma.user.findUnique.mock.calls[0][0];
     expect(query.select).toBeDefined();
@@ -138,7 +146,11 @@ describe('EmployeesService profile access', () => {
         passwordHash: 'hashed',
       });
 
-      const result = await service.findById('emp-2', { id: 'admin-1', role });
+      const result = await service.findById('emp-2', {
+        id: 'admin-1',
+        role,
+        workspaceId: 'ws-1',
+      });
 
       expect(result).toMatchObject({ basicSalarySar: 9000 });
       expect(result).not.toHaveProperty('passwordHash');
@@ -149,7 +161,7 @@ describe('EmployeesService profile access', () => {
     prisma.user.findUnique.mockResolvedValue(null);
 
     await expect(
-      service.findById('missing', { id: 'emp-1', role: 'EMPLOYEE' }),
+      service.findById('missing', { id: 'emp-1', role: 'EMPLOYEE', workspaceId: 'ws-1' }),
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
@@ -171,10 +183,11 @@ describe('EmployeesService profile access', () => {
         role: 'HR_ADMIN',
         name: 'HR Admin',
       },
+      'ws-1',
     );
 
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({
-      where: { id: 'emp-2' },
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({
+      where: { workspaceId: 'ws-1', userId: 'emp-2', status: 'ACTIVE' },
       select: { id: true },
     });
     expect(result).not.toHaveProperty('passwordHash');
@@ -187,7 +200,7 @@ describe('EmployeesService deactivation safeguards', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'sa-1' });
     prisma.user.findUniqueOrThrow.mockResolvedValue({ role: 'SUPER_ADMIN' });
 
-    await expect(service.deactivate('sa-1', 'Resigned', hrActor)).rejects.toBeInstanceOf(
+    await expect(service.deactivate('sa-1', 'Resigned', hrActor, 'ws-1')).rejects.toBeInstanceOf(
       ForbiddenException,
     );
 
@@ -202,7 +215,7 @@ describe('EmployeesService deactivation safeguards', () => {
     prisma.leaveRequest.updateMany.mockResolvedValue({ count: 2 });
     prisma.user.update.mockResolvedValue({ id: 'emp-2', isActive: false });
 
-    const result = await service.deactivate('emp-2', 'Resigned', hrActor);
+    const result = await service.deactivate('emp-2', 'Resigned', hrActor, 'ws-1');
 
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     expect(organizationGuard.assertSuperAdminRetained).toHaveBeenCalledWith('emp-2', prisma);
@@ -238,11 +251,11 @@ describe('EmployeesService deactivation safeguards', () => {
 
   it('returns not found when reactivating an unknown employee', async () => {
     const { prisma, service } = buildService();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.membership.findFirst.mockResolvedValue(null);
 
-    await expect(service.reactivate('missing', 'Returning', hrActor)).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      service.reactivate('missing', 'Returning', hrActor, 'ws-1'),
+    ).rejects.toBeInstanceOf(NotFoundException);
 
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
@@ -252,7 +265,7 @@ describe('EmployeesService deactivation safeguards', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'emp-2' });
     prisma.user.update.mockResolvedValue({ id: 'emp-2', isActive: true });
 
-    const result = await service.reactivate('emp-2', 'Returning from leave', hrActor);
+    const result = await service.reactivate('emp-2', 'Returning from leave', hrActor, 'ws-1');
 
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'emp-2' },
@@ -278,21 +291,21 @@ describe('EmployeesService pending approvals', () => {
     prisma.user.findUnique.mockResolvedValue({ id: 'mgr-1' });
     organizationGuard.pendingApprovalsFor.mockResolvedValue(3);
 
-    const result = await service.pendingApprovals('mgr-1');
+    const result = await service.pendingApprovals('mgr-1', 'ws-1');
 
     expect(result).toEqual({ pendingApprovals: 3 });
-    expect(organizationGuard.pendingApprovalsFor).toHaveBeenCalledWith('mgr-1');
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({
-      where: { id: 'mgr-1' },
+    expect(organizationGuard.pendingApprovalsFor).toHaveBeenCalledWith('mgr-1', 'ws-1');
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({
+      where: { workspaceId: 'ws-1', userId: 'mgr-1', status: 'ACTIVE' },
       select: { id: true },
     });
   });
 
   it('returns not found for an unknown employee and never counts', async () => {
     const { prisma, organizationGuard, service } = buildService();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.membership.findFirst.mockResolvedValue(null);
 
-    await expect(service.pendingApprovals('missing')).rejects.toBeInstanceOf(
+    await expect(service.pendingApprovals('missing', 'ws-1')).rejects.toBeInstanceOf(
       NotFoundException,
     );
     expect(organizationGuard.pendingApprovalsFor).not.toHaveBeenCalled();
@@ -306,10 +319,10 @@ describe('EmployeesService password reset', () => {
     prisma.user.findUniqueOrThrow.mockResolvedValue({ role: 'EMPLOYEE' });
     prisma.user.update.mockResolvedValue({ id: 'emp-2' });
 
-    const result = await service.resetPassword('emp-2', hrActor);
+    const result = await service.resetPassword('emp-2', hrActor, 'ws-1');
 
-    expect(prisma.user.findUnique).toHaveBeenCalledWith({
-      where: { id: 'emp-2' },
+    expect(prisma.membership.findFirst).toHaveBeenCalledWith({
+      where: { workspaceId: 'ws-1', userId: 'emp-2', status: 'ACTIVE' },
       select: { id: true },
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -352,9 +365,9 @@ describe('EmployeesService password reset', () => {
 
   it('returns not found for an unknown employee and changes nothing', async () => {
     const { prisma, sessionService, audit, service } = buildService();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.membership.findFirst.mockResolvedValue(null);
 
-    await expect(service.resetPassword('missing', hrActor)).rejects.toBeInstanceOf(
+    await expect(service.resetPassword('missing', hrActor, 'ws-1')).rejects.toBeInstanceOf(
       NotFoundException,
     );
 
@@ -369,7 +382,7 @@ describe('EmployeesService password reset', () => {
     prisma.user.findUnique.mockResolvedValueOnce({ id: 'sa-1' });
     prisma.user.findUniqueOrThrow.mockResolvedValue({ role: 'SUPER_ADMIN' });
 
-    await expect(service.resetPassword('sa-1', hrActor)).rejects.toThrow(
+    await expect(service.resetPassword('sa-1', hrActor, 'ws-1')).rejects.toThrow(
       new ForbiddenException('Only a Super Admin can reset a Super Admin password.'),
     );
 
@@ -385,7 +398,7 @@ describe('EmployeesService password reset', () => {
     prisma.user.findUniqueOrThrow.mockResolvedValue({ role: 'SUPER_ADMIN' });
     prisma.user.update.mockResolvedValue({ id: 'sa-2' });
 
-    const result = await service.resetPassword('sa-2', { ...hrActor, role: 'SUPER_ADMIN' });
+    const result = await service.resetPassword('sa-2', { ...hrActor, role: 'SUPER_ADMIN' }, 'ws-1');
 
     expect(result.temporaryPassword).toHaveLength(16);
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);

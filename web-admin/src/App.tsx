@@ -1,10 +1,14 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Sidebar, AdminTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AdminLoginScreen } from './components/AdminLoginScreen';
+import { ChangePasswordScreen } from './components/ChangePasswordScreen';
+import { StateNotice } from './components/ui/StateNotice';
+import { Button } from './components/ui/Button';
 import {
   clearAdminSession,
   getStoredAdminSession,
+  PASSWORD_CHANGE_REQUIRED_EVENT,
   SESSION_EXPIRED_EVENT,
 } from './api/adminSession';
 import {
@@ -13,6 +17,7 @@ import {
   deleteBranch,
   downloadWps,
   fetchAdminAttendance,
+  fetchAdminAttendanceTrend,
   fetchAdminBranches,
   fetchAdminEmployees,
   fetchAdminLeaves,
@@ -27,7 +32,7 @@ import {
   AdminLeaveItem,
   LivePunchLog,
 } from './data/mockAdminData';
-import { pathForTab, tabFromPath } from './router';
+import { LOGIN_PATH, pathForTab, tabFromPath } from './router';
 
 const THEME_STORAGE_KEY = 'macqhr:admin:theme';
 const LANG_STORAGE_KEY = 'macqhr:admin:lang';
@@ -56,11 +61,21 @@ const AuditLogsView = lazy(() =>
 const WorkspacesView = lazy(() =>
   import('./components/WorkspacesView').then((m) => ({ default: m.WorkspacesView })),
 );
+const PlatformWorkspacesView = lazy(() =>
+  import('./components/PlatformWorkspacesView').then((m) => ({
+    default: m.PlatformWorkspacesView,
+  })),
+);
+const PerformanceView = lazy(() =>
+  import('./components/PerformanceView').then((m) => ({ default: m.PerformanceView })),
+);
 
 export const App: React.FC = () => {
-  const [currentTab, setCurrentTab] = useState<AdminTab>(() =>
-    typeof window !== 'undefined' ? tabFromPath(window.location.pathname) : 'overview',
-  );
+  const [currentTab, setCurrentTab] = useState<AdminTab>(() => {
+    if (typeof window === 'undefined') return 'overview';
+    if (new URLSearchParams(window.location.search).get('invite')) return 'workspaces';
+    return tabFromPath(window.location.pathname);
+  });
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -81,34 +96,77 @@ export const App: React.FC = () => {
   });
   const [session, setSession] = useState<UserSession | null>(() => getStoredAdminSession());
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
+  const [accessKeySeen, setAccessKeySeen] = useState<string | null>(null);
 
   // Route-scoped cached slices (loaded lazily only when the active route needs them)
   const [employees, setEmployees] = useState<AdminEmployee[] | null>(null);
   const [branches, setBranches] = useState<AdminBranch[] | null>(null);
   const [leaves, setLeaves] = useState<AdminLeaveItem[] | null>(null);
   const [attendance, setAttendance] = useState<LivePunchLog[] | null>(null);
+  const [attendanceTrend, setAttendanceTrend] = useState<LivePunchLog[] | null>(null);
   const [payroll, setPayroll] = useState<PayrollSummary | null>(null);
 
   const [routeLoading, setRouteLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedPunch, setSelectedPunch] = useState<LivePunchLog | null>(null);
 
-  const navigateTab = useCallback((tab: AdminTab) => {
-    setCurrentTab(tab);
-    if (typeof window !== 'undefined') {
-      const targetPath = pathForTab(tab);
-      if (window.location.pathname !== targetPath) {
-        window.history.pushState({ tab }, '', targetPath);
+  const workspaceSlug = session?.workspace?.slug;
+
+  const navigateTab = useCallback(
+    (tab: AdminTab) => {
+      setCurrentTab(tab);
+      if (typeof window !== 'undefined') {
+        const targetPath = pathForTab(tab, workspaceSlug);
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState({ tab }, '', targetPath);
+        }
+      }
+    },
+    [workspaceSlug],
+  );
+
+  // Route access guard, resolved during render — before any view mounts.
+  // The 'platform' and 'logs' views are operator-only (audit logs became
+  // platform-owner-only on 2026-12-01): when the session changes (sign-in
+  // or a restored session) and the restored/requested tab is an
+  // operator-only tab for a non-operator, fall back to the dashboard
+  // immediately. Adjusting state during render re-renders before anything
+  // commits, so the guarded view never renders, its API calls never fire,
+  // and no error is shown — the user simply lands on the dashboard as if
+  // the route was never requested. A platform admin is untouched.
+  const onOperatorOnlyTab = currentTab === 'platform' || currentTab === 'logs';
+  const accessKey = session
+    ? `${session.user.id}:${session.user.isPlatformAdmin === true}:${onOperatorOnlyTab}`
+    : null;
+  if (accessKey !== accessKeySeen) {
+    setAccessKeySeen(accessKey);
+    if (session && onOperatorOnlyTab && session.user.isPlatformAdmin !== true) {
+      setCurrentTab('overview');
+      if (typeof window !== 'undefined') {
+        const targetPath = pathForTab('overview', workspaceSlug);
+        if (window.location.pathname !== targetPath) {
+          window.history.replaceState({ tab: 'overview' }, '', targetPath);
+        }
       }
     }
-  }, []);
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    // Normalize "/" to "/overview" on initial mount without adding a history entry
-    const resolved = tabFromPath(window.location.pathname);
-    const canonical = pathForTab(resolved);
-    if (window.location.pathname !== canonical) {
+    if (!session) {
+      const loginCanonical = LOGIN_PATH + window.location.search;
+      if (window.location.pathname + window.location.search !== loginCanonical) {
+        window.history.replaceState({ tab: 'login' }, '', loginCanonical);
+      }
+      return;
+    }
+    // Normalize "/" or "/workspace/login" to "/:slug/dashboard" (or "/:slug/workspaces" when ?invite= is present)
+    const hasInvite = Boolean(new URLSearchParams(window.location.search).get('invite'));
+    const resolved: AdminTab = hasInvite ? 'workspaces' : tabFromPath(window.location.pathname);
+    setCurrentTab(resolved);
+    const canonical = pathForTab(resolved, workspaceSlug) + window.location.search;
+    if (window.location.pathname + window.location.search !== canonical) {
       window.history.replaceState({ tab: resolved }, '', canonical);
     }
     const onPopState = () => {
@@ -116,7 +174,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [session, workspaceSlug]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -149,51 +207,182 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isMobileDrawerOpen]);
 
+  const cacheRef = useRef({
+    employees: false,
+    branches: false,
+    leaves: false,
+    attendance: false,
+    attendanceTrend: false,
+    payroll: false,
+  });
+  const sessionEpochRef = useRef(0);
+  const routeLoadSeqRef = useRef(0);
+
+  const resetRouteCache = useCallback(() => {
+    sessionEpochRef.current += 1;
+    routeLoadSeqRef.current += 1;
+    setRouteLoading(false);
+    cacheRef.current = {
+      employees: false,
+      branches: false,
+      leaves: false,
+      attendance: false,
+      attendanceTrend: false,
+      payroll: false,
+    };
+  }, []);
+
   const loadRouteData = useCallback(
     async (tab: AdminTab, force = false) => {
       if (!session) return;
-      // /logs and /workspaces manage their own requests inside their views
-      if (tab === 'logs' || tab === 'workspaces') return;
 
+      const epoch = sessionEpochRef.current;
+      const seq = ++routeLoadSeqRef.current;
       setLoadError(null);
-      const tasks: Promise<void>[] = [];
 
-      if (tab === 'overview') {
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
-        if (force || !leaves) tasks.push(fetchAdminLeaves().then(setLeaves));
-        if (force || !attendance) tasks.push(fetchAdminAttendance().then(setAttendance));
-        if (force || !payroll) tasks.push(fetchAdminPayrollSummary().then(setPayroll));
-      } else if (tab === 'attendance') {
-        if (force || !attendance) tasks.push(fetchAdminAttendance().then(setAttendance));
-      } else if (tab === 'branches') {
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
-      } else if (tab === 'leaves') {
-        if (force || !leaves) tasks.push(fetchAdminLeaves().then(setLeaves));
-      } else if (tab === 'employees') {
-        if (force || !branches) tasks.push(fetchAdminBranches().then(setBranches));
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
-      } else if (tab === 'payroll') {
-        if (force || !employees) tasks.push(fetchAdminEmployees().then(setEmployees));
-        if (force || !payroll) tasks.push(fetchAdminPayrollSummary().then(setPayroll));
+      // /logs, /workspaces, /platform and /performance manage their own requests inside their views
+      if (tab === 'logs' || tab === 'workspaces' || tab === 'platform' || tab === 'performance') {
+        setRouteLoading(false);
+        return;
       }
 
-      if (tasks.length === 0) return;
+      const tasks: Promise<void>[] = [];
+      const c = cacheRef.current;
+
+      if (tab === 'overview') {
+        if (force || !c.employees)
+          tasks.push(
+            fetchAdminEmployees().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.employees = true;
+              setEmployees(v);
+            }),
+          );
+        if (force || !c.branches)
+          tasks.push(
+            fetchAdminBranches().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.branches = true;
+              setBranches(v);
+            }),
+          );
+        if (force || !c.leaves)
+          tasks.push(
+            fetchAdminLeaves().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.leaves = true;
+              setLeaves(v);
+            }),
+          );
+        if (force || !c.attendance)
+          tasks.push(
+            fetchAdminAttendance().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.attendance = true;
+              setAttendance(v);
+            }),
+          );
+        if (force || !c.attendanceTrend)
+          tasks.push(
+            fetchAdminAttendanceTrend().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.attendanceTrend = true;
+              setAttendanceTrend(v);
+            }),
+          );
+        if (force || !c.payroll)
+          tasks.push(
+            fetchAdminPayrollSummary().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.payroll = true;
+              setPayroll(v);
+            }),
+          );
+      } else if (tab === 'attendance') {
+        if (force || !c.attendance)
+          tasks.push(
+            fetchAdminAttendance().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.attendance = true;
+              setAttendance(v);
+            }),
+          );
+      } else if (tab === 'branches') {
+        if (force || !c.branches)
+          tasks.push(
+            fetchAdminBranches().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.branches = true;
+              setBranches(v);
+            }),
+          );
+      } else if (tab === 'leaves') {
+        if (force || !c.leaves)
+          tasks.push(
+            fetchAdminLeaves().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.leaves = true;
+              setLeaves(v);
+            }),
+          );
+      } else if (tab === 'employees') {
+        if (force || !c.branches)
+          tasks.push(
+            fetchAdminBranches().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.branches = true;
+              setBranches(v);
+            }),
+          );
+        if (force || !c.employees)
+          tasks.push(
+            fetchAdminEmployees().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.employees = true;
+              setEmployees(v);
+            }),
+          );
+      } else if (tab === 'payroll') {
+        if (force || !c.employees)
+          tasks.push(
+            fetchAdminEmployees().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.employees = true;
+              setEmployees(v);
+            }),
+          );
+        if (force || !c.payroll)
+          tasks.push(
+            fetchAdminPayrollSummary().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.payroll = true;
+              setPayroll(v);
+            }),
+          );
+      }
+
+      if (tasks.length === 0) {
+        setRouteLoading(false);
+        return;
+      }
 
       setRouteLoading(true);
       try {
         await Promise.all(tasks);
       } catch (error) {
+        if (sessionEpochRef.current !== epoch || routeLoadSeqRef.current !== seq) return;
         setLoadError(
           error instanceof ApiError
             ? error.message
             : 'Unable to load administration data for this route.',
         );
       } finally {
-        setRouteLoading(false);
+        if (sessionEpochRef.current === epoch && routeLoadSeqRef.current === seq) {
+          setRouteLoading(false);
+        }
       }
     },
-    [session, employees, branches, leaves, attendance, payroll],
+    [session],
   );
 
   useEffect(() => {
@@ -202,6 +391,8 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const handleSessionExpired = () => {
+      resetRouteCache();
+      setLoadError(null);
       setSession(null);
       setEmployees(null);
       setBranches(null);
@@ -209,6 +400,9 @@ export const App: React.FC = () => {
       setAttendance(null);
       setPayroll(null);
       setSelectedPunch(null);
+      if (typeof window === 'undefined' || !new URLSearchParams(window.location.search).get('invite')) {
+        setCurrentTab('overview');
+      }
       setSessionExpiredNotice(
         isArabic
           ? 'انتهت صلاحية جلسة العمل الخاصة بك. يرجى إعادة تسجيل الدخول للمتابعة.'
@@ -218,10 +412,29 @@ export const App: React.FC = () => {
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () =>
       window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
-  }, [isArabic]);
+  }, [isArabic, resetRouteCache]);
+
+  // Defensive route to the change-password screen: any API response that
+  // comes back PASSWORD_CHANGE_REQUIRED (e.g. a session stored before the
+  // login response carried the flag) sends the user to the gate screen
+  // instead of bouncing them to login.
+  useEffect(() => {
+    const handlePasswordChangeRequired = () => setPasswordChangeRequired(true);
+    window.addEventListener(
+      PASSWORD_CHANGE_REQUIRED_EVENT,
+      handlePasswordChangeRequired,
+    );
+    return () =>
+      window.removeEventListener(
+        PASSWORD_CHANGE_REQUIRED_EVENT,
+        handlePasswordChangeRequired,
+      );
+  }, []);
 
   const handleLogout = () => {
     clearAdminSession();
+    resetRouteCache();
+    setLoadError(null);
     setSessionExpiredNotice(null);
     setSession(null);
     setEmployees(null);
@@ -230,12 +443,17 @@ export const App: React.FC = () => {
     setAttendance(null);
     setPayroll(null);
     setSelectedPunch(null);
+    if (typeof window === 'undefined' || !new URLSearchParams(window.location.search).get('invite')) {
+      setCurrentTab('overview');
+    }
   };
 
   const handleExportWps = async (month?: string) => {
+    const epoch = sessionEpochRef.current;
     try {
       await downloadWps(month);
     } catch (error) {
+      if (sessionEpochRef.current !== epoch) return;
       setLoadError(
         error instanceof ApiError ? error.message : 'Unable to download the WPS file.',
       );
@@ -258,20 +476,75 @@ export const App: React.FC = () => {
     );
   }
 
+  // Forced password-change gate: the user IS authenticated, but the account
+  // still carries a temporary password. Nothing of the main app renders
+  // until the password is replaced — the backend enforces the same rule
+  // (403 PASSWORD_CHANGE_REQUIRED on every other endpoint).
+  if (session.user.mustChangePassword || passwordChangeRequired) {
+    return (
+      <ChangePasswordScreen
+        session={session}
+        onPasswordChanged={(newSession) => {
+          setPasswordChangeRequired(false);
+          setSessionExpiredNotice(null);
+          setSession(newSession);
+        }}
+        onSignOut={handleLogout}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        isArabic={isArabic}
+        onToggleLanguage={() => setIsArabic((a) => !a)}
+      />
+    );
+  }
+
+  const isPlatformAdmin = session.user.isPlatformAdmin === true;
+
   const pendingLeavesCount = leaves
-    ? leaves.filter((leave) => leave.status === 'PENDING').length
+    ? leaves.filter(
+        (leave) =>
+          leave.status === 'PENDING' ||
+          leave.status === 'PENDING_MANAGER' ||
+          leave.status === 'PENDING_HR',
+      ).length
     : undefined;
 
   const routeFallback = (
-    <div className="rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200/80 dark:border-macq-borderDark/60 p-8 text-center shadow-sm">
-      <p className="text-xs font-bold text-slate-500 dark:text-slate-400">
-        {isArabic ? 'جاري تحميل بيانات القسم...' : `Loading /${currentTab} view…`}
-      </p>
+    <div
+      className="space-y-5 motion-safe:animate-pulse"
+      aria-busy="true"
+      aria-label={isArabic ? 'جاري تحميل بيانات القسم' : `Loading ${currentTab} view`}
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <div className="h-7 w-48 rounded-lg bg-surface-subtle" />
+          <div className="h-4 w-72 max-w-full rounded-lg bg-surface-subtle" />
+        </div>
+        <div className="h-9 w-32 rounded-xl bg-surface-subtle" />
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {[0, 1, 2, 3].map((slot) => (
+          <div
+            key={slot}
+            className="rounded-xl border border-line bg-surface-card p-5 shadow-card space-y-3"
+          >
+            <div className="h-3.5 w-24 rounded bg-surface-subtle" />
+            <div className="h-7 w-20 rounded bg-surface-subtle" />
+            <div className="h-3 w-32 rounded bg-surface-subtle" />
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-xl border border-line bg-surface-card p-5 shadow-card space-y-3">
+        <div className="h-5 w-44 rounded bg-surface-subtle" />
+        <div className="h-48 w-full rounded-xl bg-surface-subtle/70" />
+      </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-macq-surfaceDark text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-screen bg-surface-canvas text-ink-primary flex">
       <div className="hidden md:block">
         <Sidebar
           currentTab={currentTab}
@@ -317,13 +590,7 @@ export const App: React.FC = () => {
 
       <div
         className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ${
-          isArabic
-            ? isCollapsed
-              ? 'md:mr-20'
-              : 'md:mr-64'
-            : isCollapsed
-              ? 'md:ml-20'
-              : 'md:ml-64'
+          isCollapsed ? 'md:ms-20' : 'md:ms-64'
         }`}
       >
         <Header
@@ -341,15 +608,21 @@ export const App: React.FC = () => {
 
         <main className="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
           {loadError && (
-            <div className="mb-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
-              <span>{loadError}</span>
-              <button
-                onClick={() => void loadRouteData(currentTab, true)}
-                className="ml-3 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white"
-              >
-                {isArabic ? 'إعادة المحاولة' : 'Retry'}
-              </button>
-            </div>
+            <StateNotice
+              tone="error"
+              className="mb-4"
+              action={
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => void loadRouteData(currentTab, true)}
+                >
+                  {isArabic ? 'إعادة المحاولة' : 'Retry'}
+                </Button>
+              }
+            >
+              {loadError}
+            </StateNotice>
           )}
 
           <Suspense fallback={routeFallback}>
@@ -367,6 +640,7 @@ export const App: React.FC = () => {
                   branches={branches}
                   leaves={leaves}
                   attendance={attendance}
+                  attendanceTrend={attendanceTrend ?? []}
                   payroll={payroll}
                 />
               ) : (
@@ -392,15 +666,22 @@ export const App: React.FC = () => {
                   isArabic={isArabic}
                   branches={branches}
                   onSave={async (branch, id) => {
+                    const epoch = sessionEpochRef.current;
                     await saveBranch(branch, id);
-                    setBranches(await fetchAdminBranches());
+                    if (sessionEpochRef.current !== epoch) return;
+                    const updatedBranches = await fetchAdminBranches();
+                    if (sessionEpochRef.current !== epoch) return;
+                    setBranches(updatedBranches);
                   }}
                   onDelete={async (id) => {
+                    const epoch = sessionEpochRef.current;
                     await deleteBranch(id);
+                    if (sessionEpochRef.current !== epoch) return;
                     const [updatedBranches, updatedEmployees] = await Promise.all([
                       fetchAdminBranches(),
                       employees ? fetchAdminEmployees() : Promise.resolve(null),
                     ]);
+                    if (sessionEpochRef.current !== epoch) return;
                     setBranches(updatedBranches);
                     if (updatedEmployees) setEmployees(updatedEmployees);
                   }}
@@ -415,8 +696,12 @@ export const App: React.FC = () => {
                   isArabic={isArabic}
                   requests={leaves}
                   onDecision={async (id, decision, comments, isHrOverride) => {
+                    const epoch = sessionEpochRef.current;
                     await decideLeave(id, decision, comments, isHrOverride);
-                    setLeaves(await fetchAdminLeaves());
+                    if (sessionEpochRef.current !== epoch) return;
+                    const updatedLeaves = await fetchAdminLeaves();
+                    if (sessionEpochRef.current !== epoch) return;
+                    setLeaves(updatedLeaves);
                   }}
                 />
               ) : (
@@ -429,10 +714,12 @@ export const App: React.FC = () => {
                 branches={branches ?? []}
                 managers={(employees ?? []).filter((employee) => employee.role === 'MANAGER')}
                 onChanged={async () => {
+                  const epoch = sessionEpochRef.current;
                   const [updatedEmployees, updatedPayroll] = await Promise.all([
                     fetchAdminEmployees(),
                     payroll ? fetchAdminPayrollSummary() : Promise.resolve(null),
                   ]);
+                  if (sessionEpochRef.current !== epoch) return;
                   setEmployees(updatedEmployees);
                   if (updatedPayroll) setPayroll(updatedPayroll);
                 }}
@@ -442,7 +729,7 @@ export const App: React.FC = () => {
             {currentTab === 'payroll' &&
               (employees && payroll ? (
                 <PayrollView
-                  onExportWps={() => void handleExportWps()}
+                  onExportWps={(month) => void handleExportWps(month)}
                   isArabic={isArabic}
                   employees={employees}
                   payroll={payroll}
@@ -456,6 +743,8 @@ export const App: React.FC = () => {
                 isArabic={isArabic}
                 session={session}
                 onSessionChanged={(nextSession) => {
+                  resetRouteCache();
+                  setLoadError(null);
                   setSession(nextSession);
                   setEmployees(null);
                   setBranches(null);
@@ -467,7 +756,17 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentTab === 'logs' && <AuditLogsView isArabic={isArabic} />}
+            {currentTab === 'platform' && isPlatformAdmin && (
+              <PlatformWorkspacesView isArabic={isArabic} session={session} />
+            )}
+
+            {currentTab === 'performance' && (
+              <PerformanceView isArabic={isArabic} session={session} />
+            )}
+
+            {currentTab === 'logs' && isPlatformAdmin && (
+              <AuditLogsView isArabic={isArabic} />
+            )}
           </Suspense>
           {routeLoading && currentTab !== 'logs' && (
             <span className="sr-only">Loading route data</span>
@@ -479,4 +778,3 @@ export const App: React.FC = () => {
 };
 
 export default App;
-

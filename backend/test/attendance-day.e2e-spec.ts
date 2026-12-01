@@ -3,6 +3,7 @@ import request from 'supertest';
 import { createTestApp } from './utils/test-app';
 import { resetDatabase, testPrisma } from './utils/test-db';
 import { createUser, TEST_PASSWORD } from './utils/fixtures';
+import { attestedPunch, enrollDevice } from './utils/device';
 import { getLocalDateIso, resolveUserTimezone } from '../src/common/utils/timezone.util';
 
 describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
@@ -14,6 +15,7 @@ describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
   });
 
   beforeEach(async () => {
+    active = null;
     await resetDatabase();
     branch = await testPrisma.branch.create({
       data: {
@@ -42,8 +44,17 @@ describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
     return res.body.accessToken as string;
   }
 
+  let active: { userId: string; deviceId: string; secret: string } | null = null;
+
+  /** Enrols a signing device for the caller and makes it the default for punchPayload(). */
+  async function enrollFor(user: { id: string }, token: string) {
+    const device = await enrollDevice(app.getHttpServer(), token);
+    active = { userId: user.id, ...device };
+    return device;
+  }
+
   function punchPayload(type: string, overrides: Record<string, any> = {}) {
-    return {
+    const base = {
       type,
       latitude: 24.7136,
       longitude: 46.6753,
@@ -56,6 +67,8 @@ describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
       workMode: 'OFFICE',
       ...overrides,
     };
+
+    return active ? attestedPunch(base, active) : base;
   }
 
   it('M4.1 & M4.3: executes complete workday lifecycle with breaks and net working minutes', async () => {
@@ -65,6 +78,7 @@ describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
       isRemoteAllowed: false,
     });
     const token = await login(user.email);
+    await enrollFor(user, token);
 
     // 1. Check in
     const inRes = await request(app.getHttpServer())
@@ -147,6 +161,7 @@ describe('Phase 8: Attendance Day, Breaks & Exception Integrity (e2e)', () => {
       branchId: branch.id,
     });
     const token = await login(user.email);
+    await enrollFor(user, token);
 
     const hrAdmin = await createUser(testPrisma, {
       email: 'hr.admin@macqhr.sa',

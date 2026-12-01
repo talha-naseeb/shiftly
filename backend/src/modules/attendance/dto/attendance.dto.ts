@@ -1,11 +1,13 @@
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsISO8601,
   IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
@@ -40,20 +42,42 @@ export class PunchAttendanceDto {
   @IsNotEmpty()
   accuracyMeters: number;
 
-  @ApiProperty({ example: false, description: 'Mock location mock provider detection flag' })
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Client-reported mock-location signal. Treated as a signal, never as proof.',
+  })
   @IsBoolean()
-  @IsNotEmpty()
-  isMockLocation: boolean;
+  @IsOptional()
+  isMockLocation?: boolean;
 
-  @ApiProperty({ example: false, description: 'Root/Jailbreak detection flag' })
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Client-reported root/jailbreak signal. Treated as a signal, never as proof.',
+  })
   @IsBoolean()
-  @IsNotEmpty()
-  isDeviceRooted: boolean;
+  @IsOptional()
+  isDeviceRooted?: boolean;
 
-  @ApiProperty({ example: true, description: 'Local biometric authentication verified' })
+  @ApiPropertyOptional({
+    example: true,
+    description: 'Client-reported biometric signal. Treated as a signal, never as proof.',
+  })
   @IsBoolean()
-  @IsNotEmpty()
-  biometricVerified: boolean;
+  @IsOptional()
+  biometricVerified?: boolean;
+
+  @ApiPropertyOptional({ example: 'dev_9f2c1a7b44e0c1d2', description: 'Phase B enrolled device id' })
+  @IsString()
+  @IsOptional()
+  deviceId?: string;
+
+  @ApiPropertyOptional({
+    example: '6b1a…',
+    description: 'HMAC-SHA256 of the canonical punch payload, signed with the device enrolment secret',
+  })
+  @IsString()
+  @IsOptional()
+  punchSignature?: string;
 
   @ApiProperty({ example: '2026-10-24T08:00:00.000Z', description: 'Device local timestamp in ISO format' })
   @IsISO8601()
@@ -127,10 +151,48 @@ export class OfflinePunchItemDto {
   @IsNotEmpty()
   clientTimestamp: string;
 
-  @ApiProperty({ example: '811c9dc5', description: 'Legacy client checksum; not trusted for server verification' })
+  @ApiPropertyOptional({
+    example: '811c9dc5',
+    description: 'Legacy client checksum. Ignored by the Phase B verifier.',
+  })
   @IsString()
-  @IsNotEmpty()
-  signature: string;
+  @IsOptional()
+  signature?: string;
+
+  @ApiPropertyOptional({ example: 'dev_9f2c1a7b44e0c1d2' })
+  @IsString()
+  @IsOptional()
+  deviceId?: string;
+
+  @ApiPropertyOptional({ example: '6b1a…', description: 'HMAC-SHA256 over the queued punch payload' })
+  @IsString()
+  @IsOptional()
+  punchSignature?: string;
+
+  @ApiPropertyOptional({ example: '3fa85f64-5717-4562-b3fc-2c963f66afa6', description: 'Replay guard' })
+  @IsString()
+  @IsOptional()
+  clientEventId?: string;
+
+  @ApiPropertyOptional({ example: false, description: 'Client-reported mock-location signal' })
+  @IsBoolean()
+  @IsOptional()
+  isMockLocation?: boolean;
+
+  @ApiPropertyOptional({ example: false, description: 'Client-reported root/jailbreak signal' })
+  @IsBoolean()
+  @IsOptional()
+  isDeviceRooted?: boolean;
+
+  @ApiPropertyOptional({ example: true, description: 'Client-reported biometric signal' })
+  @IsBoolean()
+  @IsOptional()
+  biometricVerified?: boolean;
+
+  @ApiPropertyOptional({ enum: ['OFFICE', 'REMOTE'], default: 'OFFICE' })
+  @IsEnum(['OFFICE', 'REMOTE'])
+  @IsOptional()
+  workMode?: 'OFFICE' | 'REMOTE';
 
   @ApiProperty({ example: 'branch-ruh-hq-01' })
   @IsString()
@@ -143,4 +205,28 @@ export class SyncOfflinePunchesDto {
   @ValidateNested({ each: true })
   @Type(() => OfflinePunchItemDto)
   punches: OfflinePunchItemDto[];
+}
+
+export class EnrollDeviceDto {
+  @ApiProperty({ enum: ['IOS', 'ANDROID', 'WEB'], example: 'IOS' })
+  @IsIn(['IOS', 'ANDROID', 'WEB'])
+  @IsNotEmpty()
+  platform: 'IOS' | 'ANDROID' | 'WEB';
+
+  @ApiPropertyOptional({
+    example: 'dev_9f2c1a7b44e0c1d2',
+    description: 'Existing device id to re-enrol (rotates its secret). Omit to enrol a new device.',
+  })
+  @IsString()
+  @IsOptional()
+  @MaxLength(64)
+  deviceId?: string;
+}
+
+export class RevokeDeviceDto {
+  @ApiProperty({ example: 'dev_9f2c1a7b44e0c1d2' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  deviceId: string;
 }

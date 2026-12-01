@@ -1,10 +1,13 @@
 import { Module } from '@nestjs/common';
-import { IntegrationsService } from './integrations.service';
+import {
+  IntegrationsOutboxHandler,
+  IntegrationsService,
+} from './integrations.service';
 import { IntegrationsController } from './integrations.controller';
 
 @Module({
   controllers: [IntegrationsController],
-  providers: [IntegrationsService],
+  providers: [IntegrationsService, IntegrationsOutboxHandler],
   exports: [IntegrationsService],
 })
 export class IntegrationsModule {}

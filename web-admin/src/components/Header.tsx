@@ -3,16 +3,16 @@ import {
   Sun,
   Moon,
   Languages,
-  Clock,
-  Home,
   Bell,
   LogOut,
   Menu,
   ChevronDown,
   Layers,
+  Sparkles,
 } from 'lucide-react';
 import { AdminTab } from './Sidebar';
 import { UserSession } from '../api/client';
+import { CopilotModal } from './CopilotModal';
 
 interface HeaderProps {
   currentTab: AdminTab;
@@ -27,24 +27,46 @@ interface HeaderProps {
   pendingLeavesCount?: number;
 }
 
-function formatRiyadhTime(isArabic: boolean): string {
-  try {
-    return new Intl.DateTimeFormat(isArabic ? 'ar-SA' : 'en-US', {
-      timeZone: 'Asia/Riyadh',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: true,
-    }).format(new Date());
-  } catch {
-    return '09:45 AM';
-  }
-}
-
 function getInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'MA';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function getTabTitle(
+  tab: AdminTab,
+  isPlatformAdmin: boolean | undefined,
+  isArabic: boolean,
+): string {
+  switch (tab) {
+    case 'overview':
+      return isArabic ? 'لوحة التحكم' : 'Dashboard';
+    case 'attendance':
+      return isArabic ? 'الحضور المباشر' : 'Attendance';
+    case 'branches':
+      return isArabic ? 'الفروع' : 'Branches';
+    case 'leaves':
+      return isArabic ? 'اعتمادات الإجازات' : 'Leave Approvals';
+    case 'employees':
+      return isArabic ? 'الموظفون' : 'Employees';
+    case 'payroll':
+      return isArabic ? 'الرواتب ومدد' : 'Payroll & WPS';
+    case 'performance':
+      return isArabic ? 'الأداء' : 'Performance';
+    case 'workspaces':
+      return isPlatformAdmin
+        ? isArabic
+          ? 'مساحات العمل و SSO'
+          : 'Workspaces & SSO'
+        : isArabic
+          ? 'الشركة والفريق'
+          : 'Company & Team';
+    case 'platform':
+      return isArabic ? 'إدارة المنصة' : 'Platform Tenants';
+    case 'logs':
+      return isArabic ? 'سجل التدقيق' : 'Audit Logs';
+  }
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -59,20 +81,12 @@ export const Header: React.FC<HeaderProps> = ({
   onLogout,
   pendingLeavesCount = 0,
 }) => {
-  const [ksaTime, setKsaTime] = useState(() => formatRiyadhTime(isArabic));
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
 
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    setKsaTime(formatRiyadhTime(isArabic));
-    const timer = window.setInterval(() => {
-      setKsaTime(formatRiyadhTime(isArabic));
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [isArabic]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -83,96 +97,108 @@ export const Header: React.FC<HeaderProps> = ({
         setProfileOpen(false);
       }
     };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setNotifOpen(false);
+        setProfileOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
+  const routeTitle = getTabTitle(currentTab, session.user.isPlatformAdmin, isArabic);
+
   return (
-    <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-macq-surfaceDark/95 backdrop-blur-md border-b border-slate-200 dark:border-macq-borderDark/40 px-3 sm:px-6 flex items-center justify-between gap-2">
-      {/* Left: Mobile Drawer Trigger + Home */}
-      <div className="flex items-center gap-2">
+    <header className="sticky top-0 z-30 h-14 bg-surface-card/90 backdrop-blur-md border-b border-line px-4 sm:px-6 flex items-center justify-between gap-3">
+      {/* Start: Mobile Drawer Trigger & Clean Breadcrumb */}
+      <div className="flex items-center gap-2.5 min-w-0">
         <button
           type="button"
           onClick={onToggleMobileDrawer}
           aria-label={isArabic ? 'فتح القائمة الجانبية' : 'Open navigation menu'}
-          className="md:hidden p-2 rounded-xl text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
+          className="md:hidden min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
         >
-          <Menu size={18} />
+          <Menu size={18} aria-hidden="true" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => onSelectTab('overview')}
-          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
-            currentTab === 'overview'
-              ? 'bg-macq-navy text-white dark:bg-white/10 dark:text-white'
-              : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200'
-          }`}
-          title={isArabic ? 'لوحة التحكم' : 'Dashboard'}
+        <nav
+          aria-label={isArabic ? 'مسار التنقل' : 'Breadcrumb'}
+          className="flex items-center gap-2 min-w-0 text-sm"
         >
-          <Home size={15} className={currentTab === 'overview' ? 'text-macq-orange' : ''} />
-          <span>{isArabic ? 'لوحة التحكم' : 'Dashboard'}</span>
-        </button>
-
-        {session.workspace && (
-          <button
-            type="button"
-            onClick={() => onSelectTab('workspaces')}
-            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors ${
-              currentTab === 'workspaces'
-                ? 'border-macq-orange bg-macq-orange/10 text-macq-orange'
-                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700'
-            }`}
-            title={isArabic ? 'إدارة مساحات العمل' : 'Manage or switch workspace'}
-          >
-            <Layers size={13} className="text-macq-orange" />
-            <span className="max-w-[140px] truncate">{session.workspace.name}</span>
-          </button>
-        )}
+          {currentTab !== 'overview' ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onSelectTab('overview')}
+                className="text-ink-muted hover:text-ink-primary transition-colors cursor-pointer rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+              >
+                {isArabic ? 'لوحة التحكم' : 'Dashboard'}
+              </button>
+              <span className="text-ink-muted/60 select-none" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-ink-primary truncate">
+                {routeTitle}
+              </span>
+            </>
+          ) : (
+            <span className="font-semibold text-ink-primary truncate">
+              {routeTitle}
+            </span>
+          )}
+        </nav>
       </div>
 
-      {/* Right: KSA Time Zone, Bilingual, Dark Mode, Notifications, Profile */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5">
-        {/* 1. KSA Time Zone */}
-        <div
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-xs font-semibold"
-          title="Asia/Riyadh (UTC+3)"
+      {/* End: Quiet Ghost Utility Controls */}
+      <div className="flex items-center gap-1 flex-shrink-0">
+        {/* AI Copilot */}
+        <button
+          type="button"
+          onClick={() => {
+            setNotifOpen(false);
+            setProfileOpen(false);
+            setCopilotOpen(true);
+          }}
+          title="Shiftly AI Copilot"
+          className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-brand-600 dark:hover:text-brand-400 hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
         >
-          <Clock size={13} className="text-macq-orange flex-shrink-0" />
-          <span className="whitespace-nowrap">
-            <span className="hidden sm:inline">{isArabic ? 'الرياض · ' : 'KSA · '}</span>
-            {ksaTime}
-          </span>
-        </div>
+          <Sparkles size={15} aria-hidden="true" />
+          <span className="hidden sm:inline">{isArabic ? 'المساعد' : 'Copilot'}</span>
+        </button>
 
-        {/* 2. Bilingual Toggle */}
+        {/* Bilingual Toggle */}
         <button
           type="button"
           onClick={onToggleLanguage}
           aria-label={isArabic ? 'Switch to English' : 'التبديل إلى العربية'}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
           title="Switch Language / تبديل اللغة"
+          className="inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
         >
-          <Languages size={15} />
+          <Languages size={15} aria-hidden="true" />
           <span>{isArabic ? 'EN' : 'عربي'}</span>
         </button>
 
-        {/* 3. Dark Mode Toggle */}
+        {/* Dark Mode Toggle */}
         <button
           type="button"
           onClick={onToggleTheme}
           aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
-          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
           title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+          className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
         >
           {isDark ? (
-            <Sun size={16} className="text-amber-400" />
+            <Sun size={16} aria-hidden="true" />
           ) : (
-            <Moon size={16} className="text-slate-600" />
+            <Moon size={16} aria-hidden="true" />
           )}
         </button>
 
-        {/* 4. Notifications */}
+        {/* Notifications */}
         <div className="relative" ref={notifRef}>
           <button
             type="button"
@@ -180,26 +206,37 @@ export const Header: React.FC<HeaderProps> = ({
               setNotifOpen((prev) => !prev);
               setProfileOpen(false);
             }}
-            aria-label={isArabic ? 'الإشعارات' : 'Notifications'}
-            className="relative p-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-colors"
+            aria-label={
+              pendingLeavesCount > 0
+                ? isArabic
+                  ? `الإشعارات (${pendingLeavesCount} معلق)`
+                  : `Notifications (${pendingLeavesCount} pending)`
+                : isArabic
+                  ? 'الإشعارات'
+                  : 'Notifications'
+            }
+            aria-expanded={notifOpen}
+            aria-haspopup="true"
             title={isArabic ? 'الإشعارات' : 'Notifications'}
+            className="relative min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
           >
-            <Bell size={16} />
+            <Bell size={16} aria-hidden="true" />
             {pendingLeavesCount > 0 && (
-              <span className="absolute -top-1 -end-1 min-w-[16px] h-4 px-1 rounded-full bg-macq-orange text-white text-[10px] font-extrabold flex items-center justify-center">
-                {pendingLeavesCount}
-              </span>
+              <span
+                className="absolute top-1.5 end-1.5 w-2 h-2 rounded-full bg-brand-600 dark:bg-brand-400 ring-2 ring-surface-card"
+                aria-hidden="true"
+              />
             )}
           </button>
 
           {notifOpen && (
-            <div className="absolute end-0 mt-2 w-72 rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200 dark:border-slate-700 shadow-xl p-3 z-50 space-y-2">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+            <div className="absolute end-0 mt-2 w-72 rounded-xl bg-surface-card border border-line shadow-elevated p-3 z-50 space-y-2">
+              <div className="flex items-center justify-between pb-2 border-b border-line">
+                <span className="text-xs font-semibold text-ink-primary">
                   {isArabic ? 'الإشعارات' : 'Notifications'}
                 </span>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-macq-orange/10 text-macq-orange">
-                  {pendingLeavesCount} {isArabic ? 'جديد' : 'pending'}
+                <span className="text-[11px] font-medium text-ink-muted tabular-nums">
+                  {pendingLeavesCount} {isArabic ? 'معلق' : 'pending'}
                 </span>
               </div>
 
@@ -210,27 +247,29 @@ export const Header: React.FC<HeaderProps> = ({
                     setNotifOpen(false);
                     onSelectTab('leaves');
                   }}
-                  className="w-full text-left rtl:text-right p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/60 dark:hover:bg-slate-800 transition-colors"
+                  className="w-full text-start p-2.5 rounded-lg hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
                 >
-                  <p className="text-xs font-bold text-slate-900 dark:text-white">
+                  <p className="text-xs font-semibold text-ink-primary">
                     {isArabic
                       ? `${pendingLeavesCount} طلب إجازة بانتظار المراجعة`
                       : `${pendingLeavesCount} leave request(s) awaiting approval`}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    {isArabic ? 'اضغط لفتح اعتمادات الإجازات' : 'Click to open Leave Approvals'}
+                  <p className="text-[11px] text-ink-muted mt-0.5">
+                    {isArabic ? 'اضغط لفتح اعتمادات الإجازات' : 'Open Leave Approvals'}
                   </p>
                 </button>
               ) : (
-                <p className="py-4 text-center text-xs text-slate-400">
-                  {isArabic ? 'لا توجد إشعارات جديدة' : 'All caught up — no pending alerts'}
+                <p className="py-4 text-center text-xs text-ink-muted">
+                  {isArabic ? 'لا توجد إشعارات جديدة' : 'All caught up'}
                 </p>
               )}
             </div>
           )}
         </div>
 
-        {/* 5. Profile */}
+        <span className="mx-1 h-4 w-px bg-line" aria-hidden="true" />
+
+        {/* Profile */}
         <div className="relative" ref={profileRef}>
           <button
             type="button"
@@ -238,31 +277,49 @@ export const Header: React.FC<HeaderProps> = ({
               setProfileOpen((prev) => !prev);
               setNotifOpen(false);
             }}
-            className="flex items-center gap-2 pl-1.5 pr-2.5 rtl:pl-2.5 rtl:pr-1.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition-colors"
+            aria-label={isArabic ? 'قائمة الحساب' : 'Account menu'}
+            aria-expanded={profileOpen}
+            aria-haspopup="true"
             title={session.user.name}
+            className="inline-flex items-center gap-2 min-h-[34px] ps-1 pe-2 py-1 rounded-lg hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
           >
-            <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-macq-navy to-macq-orange flex items-center justify-center text-white text-[11px] font-extrabold">
+            <div className="w-7 h-7 rounded-full bg-brand-navy text-white dark:bg-brand-500/20 dark:text-brand-400 flex items-center justify-center text-[11px] font-semibold">
               {getInitials(session.user.name)}
             </div>
-            <span className="hidden sm:inline text-xs font-bold text-slate-800 dark:text-slate-100 max-w-[110px] truncate">
+            <span className="hidden md:inline text-xs font-medium text-ink-primary max-w-[120px] truncate">
               {session.user.name}
             </span>
-            <ChevronDown size={13} className="text-slate-400" />
+            <ChevronDown size={13} className="text-ink-muted" aria-hidden="true" />
           </button>
 
           {profileOpen && (
-            <div className="absolute end-0 mt-2 w-60 rounded-2xl bg-white dark:bg-macq-cardDark border border-slate-200 dark:border-slate-700 shadow-xl p-3 z-50 space-y-2.5">
-              <div className="pb-2.5 border-b border-slate-100 dark:border-slate-800">
-                <p className="text-xs font-extrabold text-slate-900 dark:text-white truncate">
+            <div className="absolute end-0 mt-2 w-60 rounded-xl bg-surface-card border border-line shadow-elevated p-2 z-50 space-y-1">
+              <div className="px-2.5 py-2 border-b border-line">
+                <p className="text-xs font-semibold text-ink-primary truncate">
                   {session.user.name}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                <p className="text-[11px] text-ink-muted truncate mt-0.5">
                   {session.user.email}
                 </p>
-                <span className="inline-block mt-1.5 px-2 py-0.5 rounded-md bg-macq-orange/10 text-macq-orange text-[10px] font-bold">
+                <p className="text-[11px] text-ink-secondary mt-1 truncate">
                   {session.user.role}
-                </span>
+                  {session.workspace ? ` · ${session.workspace.name}` : ''}
+                </p>
               </div>
+
+              {session.workspace && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    onSelectTab('workspaces');
+                  }}
+                  className="w-full min-h-[34px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-ink-secondary hover:text-ink-primary hover:bg-surface-subtle transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400"
+                >
+                  <Layers size={14} aria-hidden="true" />
+                  <span>{isArabic ? 'إدارة مساحة العمل' : 'Manage Workspace'}</span>
+                </button>
+              )}
 
               <button
                 type="button"
@@ -270,15 +327,24 @@ export const Header: React.FC<HeaderProps> = ({
                   setProfileOpen(false);
                   onLogout();
                 }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors"
+                className="w-full min-h-[34px] flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
               >
-                <LogOut size={14} />
+                <LogOut size={14} aria-hidden="true" />
                 <span>{isArabic ? 'تسجيل الخروج' : 'Sign Out'}</span>
               </button>
             </div>
           )}
         </div>
       </div>
+
+      <CopilotModal
+        key={session.workspace?.id ?? 'none'}
+        workspaceId={session.workspace?.id ?? null}
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        isArabic={isArabic}
+        onNavigate={onSelectTab}
+      />
     </header>
   );
 };

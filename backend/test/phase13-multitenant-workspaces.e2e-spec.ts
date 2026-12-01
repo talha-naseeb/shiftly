@@ -7,6 +7,7 @@ import { createBranch, createUser, TEST_PASSWORD } from './utils/fixtures';
 describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', () => {
   let app: INestApplication;
   let ownerUser: any;
+  let platformAdmin: any;
   let teammateUser: any;
   let outsiderUser: any;
   let branchRiyadh: any;
@@ -23,6 +24,14 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
       email: 'owner@macqhr.sa',
       employeeId: 'EMP-OWN1',
       role: 'SUPER_ADMIN',
+      branchId: branchRiyadh.id,
+    });
+
+    platformAdmin = await createUser(testPrisma, {
+      email: 'platform@shiftly.sa',
+      employeeId: 'EMP-PLT1',
+      role: 'SUPER_ADMIN',
+      isPlatformAdmin: true,
       branchId: branchRiyadh.id,
     });
 
@@ -60,26 +69,39 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
     expect(loginBody.membership.role).toBe('OWNER');
     expect(loginBody.entitlements.payroll).toBe(true);
 
+    const platformLogin = await loginAs(platformAdmin.email);
+    // Backfill claims pre-tenant legacy records; seed one unassigned branch
+    // because the fixture branch already lives in the default workspace.
+    await testPrisma.branch.create({
+      data: {
+        name: 'Legacy Dammam',
+        nameAr: 'الدمام',
+        city: 'Dammam',
+        cityAr: 'الدمام',
+        latitude: 26.4207,
+        longitude: 50.0888,
+      },
+    });
     const backfillRes = await request(app.getHttpServer())
       .post('/api/workspaces/backfill')
-      .set('Authorization', `Bearer ${loginBody.accessToken}`)
+      .set('Authorization', `Bearer ${platformLogin.accessToken}`)
       .expect(201);
 
     expect(backfillRes.body.slug).toBe('macquires');
-    expect(backfillRes.body.membershipsBackfilled).toBe(3);
+    expect(backfillRes.body.membershipsBackfilled).toBe(4);
     expect(backfillRes.body.domainRecordsUpdated.branches).toBeGreaterThanOrEqual(1);
   });
 
-  it('supports PERSONAL workspace creation, blocks invites on PERSONAL, and converts PERSONAL -> BUSINESS', async () => {
-    const loginBody = await loginAs(teammateUser.email);
-    const token = loginBody.accessToken as string;
-
+  it('supports PERSONAL workspace signup, blocks invites on PERSONAL, and converts PERSONAL -> BUSINESS', async () => {
     const personalRes = await request(app.getHttpServer())
-      .post('/api/workspaces')
-      .set('Authorization', `Bearer ${token}`)
+      .post('/api/auth/register')
       .send({
-        type: 'PERSONAL',
-        name: 'Teammate Solo Workspace',
+        email: 'solo@acme.sa',
+        password: TEST_PASSWORD,
+        firstName: 'Solo',
+        lastName: 'Founder',
+        workspaceType: 'PERSONAL',
+        workspaceName: 'Teammate Solo Workspace',
         country: 'SA',
         timezone: 'Asia/Riyadh',
       })
@@ -89,12 +111,7 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
     expect(personalRes.body.workspace.type).toBe('PERSONAL');
     expect(personalRes.body.entitlements.maxSeats).toBe(1);
 
-    const switchRes = await request(app.getHttpServer())
-      .post(`/api/workspaces/${personalId}/switch`)
-      .set('Authorization', `Bearer ${token}`)
-      .expect(201);
-
-    const personalToken = switchRes.body.accessToken as string;
+    const personalToken = personalRes.body.accessToken as string;
 
     // Inviting on PERSONAL workspace is blocked with 403 PLAN_SEAT_LIMIT
     await request(app.getHttpServer())
@@ -132,13 +149,13 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
   });
 
   it('enforces invite acceptance, cross-tenant isolation, role session invalidation (sv), and enforced SSO', async () => {
-    const ownerLogin = await loginAs(ownerUser.email);
-    const ownerToken = ownerLogin.accessToken as string;
+    const platformLogin = await loginAs(platformAdmin.email);
+    const platformToken = platformLogin.accessToken as string;
 
-    // Owner creates a separate BUSINESS_GROWTH workspace
+    // Platform Admin provisions a separate BUSINESS_GROWTH workspace
     const bizRes = await request(app.getHttpServer())
       .post('/api/workspaces')
-      .set('Authorization', `Bearer ${ownerToken}`)
+      .set('Authorization', `Bearer ${platformToken}`)
       .send({
         type: 'BUSINESS',
         name: 'Nova Labs',
@@ -148,10 +165,10 @@ describe('Phase 13: Multi-Tenant Workspaces, Memberships, Invites & SSO (e2e)', 
 
     const novaWorkspaceId = bizRes.body.workspace.id;
 
-    // Switch owner into Nova Labs
+    // Switch Platform Admin into Nova Labs
     const switchOwner = await request(app.getHttpServer())
       .post(`/api/workspaces/${novaWorkspaceId}/switch`)
-      .set('Authorization', `Bearer ${ownerToken}`)
+      .set('Authorization', `Bearer ${platformToken}`)
       .expect(201);
     const novaOwnerToken = switchOwner.body.accessToken as string;
 

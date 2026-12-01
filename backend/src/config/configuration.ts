@@ -56,6 +56,26 @@ export interface AppConfig {
     maxAllowedNtpDriftMinutes: number;
     trustProxy: boolean | number | string;
   };
+  attestation: {
+    keyEncryptionSecret: string;
+    signatureWindowSeconds: number;
+    offlineSyncWindowHours: number;
+  };
+  queue: {
+    workerEnabled: boolean;
+    pollIntervalMs: number;
+    batchSize: number;
+    maxAttempts: number;
+    backoffBaseMs: number;
+    staleLockMs: number;
+  };
+  email: {
+    // Phase C: outbound mail transport for the EMAIL outbox handler. Empty means
+    // "no transport configured" — the handler then throws so the row backs off and
+    // lands in DEAD instead of pretending the mail was sent.
+    webhookUrl: string;
+    from: string;
+  };
   saudiLabor: {
     gosiEmployeeRate: number;
     gosiEmployerRate: number;
@@ -75,6 +95,17 @@ export interface AppConfig {
   };
   sso: {
     enabled: boolean;
+  };
+  // Phase E (WS5/WS6): observability + shared rate-limit storage.
+  observability: {
+    /** Sentry DSN; empty = error tracking disabled (no-op). */
+    sentryDsn: string;
+    /** 'json' for one-JSON-object-per-line request logs; anything else = human format. */
+    logFormat: string;
+  };
+  redis: {
+    /** REDIS_URL; empty = throttler uses in-process storage. */
+    url: string;
   };
 }
 
@@ -124,6 +155,41 @@ export default (): AppConfig => {
       ),
       trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
     },
+    // Phase C: the outbox queue is drained by an in-process worker. Tests drive it
+    // explicitly, so the loop stays off unless a caller asks for it.
+    queue: {
+      workerEnabled:
+        process.env.QUEUE_WORKER_ENABLED !== undefined
+          ? ['true', '1', 'yes'].includes(process.env.QUEUE_WORKER_ENABLED.toLowerCase())
+          : environment !== 'test',
+      pollIntervalMs: parseInt(process.env.QUEUE_POLL_INTERVAL_MS || '5000', 10),
+      batchSize: parseInt(process.env.QUEUE_BATCH_SIZE || '25', 10),
+      maxAttempts: parseInt(process.env.QUEUE_MAX_ATTEMPTS || '5', 10),
+      backoffBaseMs: parseInt(process.env.QUEUE_BACKOFF_BASE_MS || '30000', 10),
+      staleLockMs: parseInt(process.env.QUEUE_STALE_LOCK_MS || '300000', 10),
+    },
+    email: {
+      webhookUrl: process.env.EMAIL_WEBHOOK_URL || '',
+      from: process.env.EMAIL_FROM || 'no-reply@shiftly.app',
+    },
+    // Phase B: device enrolment secrets are stored encrypted with this KEK, and a
+    // punch signature is only accepted inside the skew window.
+    attestation: {
+      keyEncryptionSecret: resolveRequiredValue(
+        'DEVICE_KEY_ENCRYPTION_SECRET',
+        process.env.DEVICE_KEY_ENCRYPTION_SECRET,
+        'macqhr-local-device-key-secret-change-me',
+        environment,
+      ),
+      signatureWindowSeconds: parseInt(
+        process.env.PUNCH_SIGNATURE_WINDOW_SECONDS || '300',
+        10,
+      ),
+      offlineSyncWindowHours: parseInt(
+        process.env.OFFLINE_SYNC_WINDOW_HOURS || '72',
+        10,
+      ),
+    },
     saudiLabor: {
       gosiEmployeeRate: parseFloat(
         process.env.SAUDI_GOSI_EMPLOYEE_RATE || '0.0975',
@@ -147,6 +213,13 @@ export default (): AppConfig => {
     },
     sso: {
       enabled: process.env.SSO_ENABLED === 'true',
+    },
+    observability: {
+      sentryDsn: process.env.SENTRY_DSN || '',
+      logFormat: process.env.LOG_FORMAT || 'human',
+    },
+    redis: {
+      url: process.env.REDIS_URL || '',
     },
   };
 };

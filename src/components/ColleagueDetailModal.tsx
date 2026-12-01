@@ -277,7 +277,7 @@ export const ColleagueDetailModal: React.FC<ColleagueDetailModalProps> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0, 20, 40, 0.65)',
+    backgroundColor: 'rgba(9, 13, 16, 0.65)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,

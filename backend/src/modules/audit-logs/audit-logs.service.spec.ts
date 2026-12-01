@@ -31,7 +31,7 @@ describe('AuditLogsService', () => {
     };
     const { service, prisma } = createService(1500, [sampleRow]);
 
-    const result = await service.findPaginated({});
+    const result = await service.findPaginated({}, 'ws-1');
 
     expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -58,13 +58,14 @@ describe('AuditLogsService', () => {
       resource: 'AttendanceRecord',
       action: 'ATTENDANCE_',
       search: 'Rahaf',
-    });
+    }, 'ws-1');
 
     expect(prisma.auditLog.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         skip: 100,
         take: 50,
         where: {
+          workspaceId: 'ws-1',
           AND: expect.arrayContaining([
             { resource: 'AttendanceRecord' },
             { action: { contains: 'ATTENDANCE_', mode: 'insensitive' } },

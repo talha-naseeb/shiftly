@@ -70,6 +70,10 @@ export interface LivePunchLog {
   branchName: string;
   type: 'CHECK_IN' | 'CHECK_OUT';
   timestamp: string;
+  /** Local ISO calendar date (yyyy-mm-dd) of the punch, from the API record. */
+  dateIso?: string;
+  /** Whether the punch was worked from the office or remotely (API workMode). */
+  workMode?: 'OFFICE' | 'REMOTE';
   distanceMeters: number;
   accuracyMeters: number;
   status: 'VERIFIED' | 'FLAGGED' | 'REJECTED';
@@ -78,6 +82,10 @@ export interface LivePunchLog {
   isDeviceRooted: boolean;
   biometricVerified: boolean;
   wasOfflineSynced: boolean;
+  /** Phase B: whether an enrolled device key signed this punch. */
+  attestationStatus?: 'VERIFIED' | 'UNATTESTED' | 'FAILED' | 'REPLAYED';
+  attestationReason?: string | null;
+  attestationProvider?: string | null;
 }
 
 export const INITIAL_ATTENDANCE_STREAM: LivePunchLog[] = [

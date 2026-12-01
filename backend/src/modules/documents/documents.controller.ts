@@ -25,6 +25,7 @@ import {
   AuthenticatedUser,
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
+import { parseListQueryOptions } from '../../common/utils/pagination.util';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
 
@@ -44,15 +45,27 @@ export class DocumentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Body() dto: UploadDocumentDto,
   ) {
-    return this.documentsService.uploadDocument(user.id, user.role, dto);
+    return this.documentsService.uploadDocument(
+      user.id,
+      user.workspaceRole ?? user.role,
+      dto,
+      user.workspaceId,
+    );
   }
 
   @Get('my')
   @ApiOperation({
     summary: 'List authenticated employee documents in the Document Vault',
   })
-  async getMyDocuments(@CurrentUser() user: AuthenticatedUser) {
-    return this.documentsService.getMyDocuments(user.id);
+  async getMyDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.documentsService.getMyDocuments(
+      user.id,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('admin')
@@ -61,8 +74,15 @@ export class DocumentsController {
   @ApiOperation({
     summary: 'List all employee documents in the vault (HR/Super Admin only)',
   })
-  async getAllDocumentsForAdmin() {
-    return this.documentsService.getAllDocumentsForAdmin();
+  async getAllDocumentsForAdmin(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
+  ) {
+    return this.documentsService.getAllDocumentsForAdmin(
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
+    );
   }
 
   @Get('expiring')
@@ -73,8 +93,14 @@ export class DocumentsController {
       'List expired or upcoming expiring employee documents within lookahead days (HR/Super Admin only)',
   })
   @ApiQuery({ name: 'withinDays', required: false, example: 60 })
-  async getExpiringDocuments(@Query() query: ExpiringDocumentsQueryDto) {
-    return this.documentsService.getExpiringDocuments(query.withinDays ?? 60);
+  async getExpiringDocuments(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ExpiringDocumentsQueryDto,
+  ) {
+    return this.documentsService.getExpiringDocuments(
+      query.withinDays ?? 60,
+      user.workspaceId,
+    );
   }
 
   @Post('reminders/expiring')
@@ -91,6 +117,7 @@ export class DocumentsController {
     return this.documentsService.sendExpiryReminders(
       dto.withinDays ?? 60,
       user.id,
+      user.workspaceId,
     );
   }
 
@@ -102,11 +129,15 @@ export class DocumentsController {
   async getUserDocuments(
     @CurrentUser() user: AuthenticatedUser,
     @Param('userId') targetUserId: string,
+    @Query('limit') limit?: string,
+    @Query('offset') offset?: string,
   ) {
     return this.documentsService.getUserDocuments(
       targetUserId,
       user.id,
-      user.role,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+      parseListQueryOptions({ limit, offset }),
     );
   }
 
@@ -119,7 +150,12 @@ export class DocumentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
   ) {
-    return this.documentsService.getDocumentById(id, user.id, user.role);
+    return this.documentsService.getDocumentById(
+      id,
+      user.id,
+      user.workspaceRole ?? user.role,
+      user.workspaceId,
+    );
   }
 
   @Patch(':id/verify')
@@ -133,6 +169,6 @@ export class DocumentsController {
     @Param('id') id: string,
     @Body() dto: VerifyDocumentDto,
   ) {
-    return this.documentsService.verifyDocument(id, user.id, dto);
+    return this.documentsService.verifyDocument(id, user.id, dto, user.workspaceId);
   }
 }

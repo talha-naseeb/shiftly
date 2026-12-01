@@ -61,19 +61,29 @@ export class OrganizationGuardService {
     }
   }
 
-  async pendingApprovalsFor(managerId: string): Promise<number> {
+  async pendingApprovalsFor(
+    managerId: string,
+    workspaceId?: string | null,
+  ): Promise<number> {
     const target = await this.prisma.user.findUnique({
       where: { id: managerId },
       select: { role: true },
     });
     if (!target) return 0;
     if (target.role === 'HR_ADMIN' || target.role === 'SUPER_ADMIN') {
+      // HR branch is tenant-scoped: only count leave pending in the caller's
+      // workspace (LeaveRequest carries a workspaceId column). Callers in the
+      // employees module fail closed when workspaceId is missing.
       return this.prisma.leaveRequest.count({
-        where: { status: { in: ['PENDING', 'PENDING_MANAGER', 'PENDING_HR'] } },
+        where: {
+          workspaceId: workspaceId ?? undefined,
+          status: { in: ['PENDING', 'PENDING_MANAGER', 'PENDING_HR'] },
+        },
       });
     }
     return this.prisma.leaveRequest.count({
       where: {
+        workspaceId: workspaceId ?? undefined,
         status: { in: ['PENDING', 'PENDING_MANAGER'] },
         user: { managerId, isActive: true },
       },

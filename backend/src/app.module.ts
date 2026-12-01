@@ -17,11 +17,15 @@ import { IntegrationsModule } from './modules/integrations/integrations.module';
 import { ClaimsModule } from './modules/claims/claims.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
+import { CopilotModule } from './modules/copilot/copilot.module';
+import { PerformanceModule } from './modules/performance/performance.module';
+import { QueueModule } from './modules/queue/queue.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PasswordChangeGuard } from './common/guards/password-change.guard';
 import { CommonModule } from './common/common.module';
 import { AppController } from './app.controller';
 import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware';
+import { createThrottlerStorage } from './common/throttler/redis-throttler.storage';
 
 @Module({
   imports: [
@@ -34,9 +38,15 @@ import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware
     ThrottlerModule.forRoot({
       throttlers: [{ name: 'default', ttl: 60_000, limit: 120 }],
       skipIf: () => process.env.THROTTLE_DISABLED === 'true',
+      // Phase E (WS6): Redis-backed counters when REDIS_URL is set
+      // (shared across instances); undefined → the default in-process
+      // storage, so local dev/tests need no Redis. The storage itself
+      // falls back to in-process counters if Redis errors at runtime.
+      storage: createThrottlerStorage(),
     }),
     DatabaseModule,
     CommonModule,
+    QueueModule,
     AuthModule,
     BranchesModule,
     AttendanceModule,
@@ -50,6 +60,8 @@ import { HttpLoggerMiddleware } from './common/middleware/http-logger.middleware
     ClaimsModule,
     DocumentsModule,
     WorkspacesModule,
+    CopilotModule,
+    PerformanceModule,
   ],
   controllers: [AppController],
   providers: [

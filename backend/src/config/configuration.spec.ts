@@ -47,15 +47,26 @@ describe('configuration', () => {
     expect(() => configuration()).toThrow(/at least 32 characters/);
   });
 
+  it('fails fast in production when the device key encryption secret is missing', () => {
+    process.env.NODE_ENV = 'production';
+    process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
+    process.env.JWT_SECRET = 'a'.repeat(48);
+    delete process.env.DEVICE_KEY_ENCRYPTION_SECRET;
+
+    expect(() => configuration()).toThrow(/DEVICE_KEY_ENCRYPTION_SECRET/);
+  });
+
   it('accepts a complete production configuration', () => {
     process.env.NODE_ENV = 'production';
     process.env.DATABASE_URL = 'postgresql://user:pass@localhost:5432/db';
     process.env.JWT_SECRET = 'a'.repeat(48);
+    process.env.DEVICE_KEY_ENCRYPTION_SECRET = 'k'.repeat(48);
 
     const config = configuration();
 
     expect(config.environment).toBe('production');
     expect(config.jwt.secret).toHaveLength(48);
+    expect(config.attestation.keyEncryptionSecret).toHaveLength(48);
   });
 
   it('parses TRUST_PROXY into an express-compatible value', () => {
@@ -75,6 +86,40 @@ describe('configuration', () => {
 
     process.env.TRUST_PROXY = 'loopback, linklocal';
     expect(configuration().security.trustProxy).toBe('loopback, linklocal');
+  });
+
+
+  it('keeps the outbox worker off in tests unless explicitly enabled', () => {
+    process.env.NODE_ENV = 'test';
+    delete process.env.QUEUE_WORKER_ENABLED;
+    expect(configuration().queue.workerEnabled).toBe(false);
+
+    process.env.QUEUE_WORKER_ENABLED = 'true';
+    expect(configuration().queue.workerEnabled).toBe(true);
+  });
+
+  it('parses queue retry/backoff settings and the email transport', () => {
+    process.env.QUEUE_POLL_INTERVAL_MS = '250';
+    process.env.QUEUE_BATCH_SIZE = '40';
+    process.env.QUEUE_MAX_ATTEMPTS = '7';
+    process.env.QUEUE_BACKOFF_BASE_MS = '1000';
+    process.env.QUEUE_STALE_LOCK_MS = '60000';
+    process.env.EMAIL_WEBHOOK_URL = 'https://mail.example.test/send';
+    process.env.EMAIL_FROM = 'hr@shiftly.test';
+
+    expect(configuration().queue).toEqual(
+      expect.objectContaining({
+        pollIntervalMs: 250,
+        batchSize: 40,
+        maxAttempts: 7,
+        backoffBaseMs: 1000,
+        staleLockMs: 60000,
+      }),
+    );
+    expect(configuration().email).toEqual({
+      webhookUrl: 'https://mail.example.test/send',
+      from: 'hr@shiftly.test',
+    });
   });
 
   it('enables Microsoft Entra SSO only for an explicit true flag', () => {

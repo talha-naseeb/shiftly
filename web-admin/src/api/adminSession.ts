@@ -2,6 +2,8 @@ export const ADMIN_SESSION_KEY = 'macq_admin_session';
 
 export const SESSION_EXPIRED_EVENT = 'macq:session-expired';
 
+export const PASSWORD_CHANGE_REQUIRED_EVENT = 'macq:password-change-required';
+
 export interface AdminWorkspaceSummary {
   id: string;
   type: 'PERSONAL' | 'BUSINESS';
@@ -51,6 +53,8 @@ export interface UserSession {
     jobTitle: string;
     avatarUrl?: string;
     canAccessWebAdmin: boolean;
+    isPlatformAdmin?: boolean;
+    mustChangePassword?: boolean;
   };
   workspace?: AdminWorkspaceSummary;
   membership?: AdminMembershipSummary;

@@ -4,8 +4,8 @@ import { toCompanyDateIso } from '../../common/utils/company-time.util';
 
 function build() {
   const prisma = {
-    user: { findUniqueOrThrow: jest.fn(), findUnique: jest.fn(), update: jest.fn() },
-    branch: { findUnique: jest.fn() },
+    user: { findUniqueOrThrow: jest.fn(), findUnique: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    branch: { findUnique: jest.fn(), findFirst: jest.fn() },
     employmentChange: { create: jest.fn(), findMany: jest.fn() },
     employeeSalaryRecord: { create: jest.fn() },
     $transaction: jest.fn((cb: any) => cb(prisma)),
@@ -55,13 +55,13 @@ describe('EmploymentChangesService', () => {
         effectiveDate: '2999-01-01',
         reason: 'Future',
         jobTitle: 'Lead',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('rejects an unknown employee with a 404', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
 
     await expect(
       service.apply('missing-user', {
@@ -69,14 +69,14 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Unknown employee',
         jobTitle: 'Lead',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('revokes sessions when the role changes', async () => {
     const { prisma, sessions, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-1' });
     prisma.user.update.mockResolvedValue({ ...user, role: 'MANAGER' });
 
@@ -85,14 +85,14 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Promotion to manager track',
       role: 'MANAGER',
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(sessions.revokeAllForUser).toHaveBeenCalledWith('user-1', 'ROLE_CHANGE');
   });
 
   it('writes a salary record and updates current columns', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-2' });
     prisma.employeeSalaryRecord.create.mockResolvedValue({ id: 'salary-2' });
     prisma.user.update.mockResolvedValue(user);
@@ -104,7 +104,7 @@ describe('EmploymentChangesService', () => {
       basicSalarySar: 12000,
       housingAllowanceSar: 2500,
       transportAllowanceSar: 1000,
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.employeeSalaryRecord.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ basicSalarySar: 12000, effectiveFrom: today }),
@@ -113,7 +113,7 @@ describe('EmploymentChangesService', () => {
 
   it('normalises a full ISO timestamp before persisting the effective date', async () => {
     const { prisma, audit, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-2' });
     prisma.employeeSalaryRecord.create.mockResolvedValue({ id: 'salary-2' });
     prisma.user.update.mockResolvedValue(user);
@@ -125,7 +125,7 @@ describe('EmploymentChangesService', () => {
       basicSalarySar: 12000,
       housingAllowanceSar: 2500,
       transportAllowanceSar: 1000,
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.employmentChange.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ effectiveDate: '2024-03-01' }),
@@ -144,7 +144,7 @@ describe('EmploymentChangesService', () => {
 
   it('records the before and after state in the ledger', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-3' });
     prisma.user.update.mockResolvedValue(user);
 
@@ -153,7 +153,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Team lead',
       jobTitle: 'Lead',
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.employmentChange.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -167,8 +167,8 @@ describe('EmploymentChangesService', () => {
 
   it('rejects a transfer to a branch that does not exist inside the transaction', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
-    prisma.branch.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(user);
+    prisma.branch.findFirst.mockResolvedValue(null);
 
     await expect(
       service.apply('user-1', {
@@ -176,25 +176,25 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Relocation',
         branchId: 'missing-branch',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).toHaveBeenCalled();
-    expect(prisma.branch.findUnique).toHaveBeenCalledWith({
-      where: { id: 'missing-branch' },
+    expect(prisma.branch.findFirst).toHaveBeenCalledWith({
+      where: { id: 'missing-branch', workspaceId: 'ws-1' },
     });
     expect(prisma.employmentChange.create).not.toHaveBeenCalled();
   });
 
   it('rejects an omitted managerId instead of silently clearing the manager', async () => {
     const { prisma, guards, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
 
     await expect(
       service.apply('user-1', {
         type: 'MANAGER',
         effectiveDate: today,
         reason: 'Reporting line update',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(guards.assertCanAssignManager).not.toHaveBeenCalled();
     expect(prisma.$transaction).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe('EmploymentChangesService', () => {
 
   it('checks a manager assignment inside the transaction with the transaction client', async () => {
     const { prisma, guards, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-4' });
     prisma.user.update.mockResolvedValue(user);
 
@@ -211,7 +211,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'New reporting line',
       managerId: 'mgr-1',
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(guards.assertCanAssignManager).toHaveBeenCalledWith('user-1', 'mgr-1', prisma);
     expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
@@ -225,7 +225,7 @@ describe('EmploymentChangesService', () => {
 
   it('allows clearing the manager when managerId is explicitly null', async () => {
     const { prisma, guards, service } = build();
-    prisma.user.findUnique.mockResolvedValue({ ...user, managerId: 'mgr-1' });
+    prisma.user.findFirst.mockResolvedValue({ ...user, managerId: 'mgr-1' });
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-5' });
     prisma.user.update.mockResolvedValue(user);
 
@@ -234,7 +234,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Manager left',
       managerId: null,
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(guards.assertCanAssignManager).toHaveBeenCalledWith('user-1', null, prisma);
     expect(prisma.user.update).toHaveBeenCalledWith({
@@ -245,7 +245,7 @@ describe('EmploymentChangesService', () => {
 
   it('rejects an empty-string managerId instead of silently clearing the manager', async () => {
     const { prisma, guards, service } = build();
-    prisma.user.findUnique.mockResolvedValue({ ...user, managerId: 'mgr-1' });
+    prisma.user.findFirst.mockResolvedValue({ ...user, managerId: 'mgr-1' });
 
     await expect(
       service.apply('user-1', {
@@ -253,7 +253,7 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Reporting line update',
         managerId: '',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(guards.assertCanAssignManager).not.toHaveBeenCalled();
     expect(prisma.employmentChange.create).not.toHaveBeenCalled();
@@ -263,7 +263,7 @@ describe('EmploymentChangesService', () => {
   it('checks that a demoted Super Admin is retained inside the transaction', async () => {
     const { prisma, guards, service } = build();
     const superAdmin = { ...user, role: 'SUPER_ADMIN' };
-    prisma.user.findUnique.mockResolvedValue(superAdmin);
+    prisma.user.findFirst.mockResolvedValue(superAdmin);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-6' });
     prisma.user.update.mockResolvedValue({ ...superAdmin, role: 'MANAGER' });
 
@@ -272,7 +272,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Moving to manager track',
       role: 'MANAGER',
-    } as any, { ...actor, role: 'SUPER_ADMIN' });
+    } as any, { ...actor, role: 'SUPER_ADMIN' }, 'ws-1');
 
     expect(guards.assertSuperAdminRetained).toHaveBeenCalledWith('user-1', prisma);
     expect(prisma.$transaction.mock.invocationCallOrder[0]).toBeLessThan(
@@ -285,7 +285,7 @@ describe('EmploymentChangesService', () => {
 
   it('forbids an HR admin from granting the Super Admin role', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
 
     await expect(
       service.apply('user-1', {
@@ -293,7 +293,7 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Escalation attempt',
         role: 'SUPER_ADMIN',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(prisma.employmentChange.create).not.toHaveBeenCalled();
     expect(prisma.user.update).not.toHaveBeenCalled();
@@ -302,7 +302,7 @@ describe('EmploymentChangesService', () => {
   it('forbids an HR admin from demoting a Super Admin before any write', async () => {
     const { prisma, guards, sessions, service } = build();
     const superAdmin = { ...user, role: 'SUPER_ADMIN' };
-    prisma.user.findUnique.mockResolvedValue(superAdmin);
+    prisma.user.findFirst.mockResolvedValue(superAdmin);
 
     await expect(
       service.apply('user-1', {
@@ -310,7 +310,7 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Demotion attempt',
         role: 'MANAGER',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toThrow(
       new ForbiddenException('Only a Super Admin can change a Super Admin role.'),
     );
@@ -325,7 +325,7 @@ describe('EmploymentChangesService', () => {
   it('lets a Super Admin demote another Super Admin once retention is proven', async () => {
     const { prisma, guards, sessions, service } = build();
     const superAdmin = { ...user, role: 'SUPER_ADMIN' };
-    prisma.user.findUnique.mockResolvedValue(superAdmin);
+    prisma.user.findFirst.mockResolvedValue(superAdmin);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-11' });
     prisma.user.update.mockResolvedValue({ ...superAdmin, role: 'HR_ADMIN' });
 
@@ -334,7 +334,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Handing over ownership',
       role: 'HR_ADMIN',
-    } as any, { ...actor, role: 'SUPER_ADMIN' });
+    } as any, { ...actor, role: 'SUPER_ADMIN' }, 'ws-1');
 
     expect(guards.assertSuperAdminRetained).toHaveBeenCalledWith('user-1', prisma);
     expect(prisma.$transaction).toHaveBeenCalled();
@@ -347,7 +347,7 @@ describe('EmploymentChangesService', () => {
 
   it('does not swallow audit failures', async () => {
     const { prisma, audit, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-10' });
     prisma.user.update.mockResolvedValue(user);
     audit.record.mockRejectedValue(new Error('audit down'));
@@ -358,13 +358,13 @@ describe('EmploymentChangesService', () => {
         effectiveDate: today,
         reason: 'Team lead',
         jobTitle: 'Lead',
-      } as any, actor),
+      } as any, actor, 'ws-1'),
     ).rejects.toThrow('audit down');
   });
 
   it('grants web admin access when the role becomes HR_ADMIN', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-7' });
     prisma.user.update.mockResolvedValue({ ...user, role: 'HR_ADMIN' });
 
@@ -373,7 +373,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'HR transfer',
       role: 'HR_ADMIN',
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
@@ -383,7 +383,7 @@ describe('EmploymentChangesService', () => {
 
   it('revokes web admin access when the role loses admin rights', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue({ ...user, role: 'HR_ADMIN' });
+    prisma.user.findFirst.mockResolvedValue({ ...user, role: 'HR_ADMIN' });
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-8' });
     prisma.user.update.mockResolvedValue({ ...user, role: 'MANAGER' });
 
@@ -392,7 +392,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Moving back to operations',
       role: 'MANAGER',
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
@@ -402,7 +402,7 @@ describe('EmploymentChangesService', () => {
 
   it('records who granted remote eligibility', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(user);
+    prisma.user.findFirst.mockResolvedValue(user);
     prisma.employmentChange.create.mockResolvedValue({ id: 'change-9' });
     prisma.user.update.mockResolvedValue({ ...user, isRemoteAllowed: true });
 
@@ -411,7 +411,7 @@ describe('EmploymentChangesService', () => {
       effectiveDate: today,
       reason: 'Approved remote arrangement',
       isRemoteAllowed: true,
-    } as any, actor);
+    } as any, actor, 'ws-1');
 
     expect(prisma.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
@@ -428,20 +428,34 @@ describe('EmploymentChangesService', () => {
     });
   });
 
+  it('rejects listing changes without a workspace context', async () => {
+    const { service } = build();
+    await expect(service.list('user-1')).rejects.toBeInstanceOf(ForbiddenException);
+    const { service: applyService } = build();
+    await expect(
+      applyService.apply('user-1', {
+        type: 'PROMOTION',
+        effectiveDate: today,
+        reason: 'No workspace',
+        jobTitle: 'Lead',
+      } as any, actor),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('rejects listing changes for an unknown employee with a 404', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.findFirst.mockResolvedValue(null);
 
-    await expect(service.list('missing-user')).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.list('missing-user', 'ws-1')).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.employmentChange.findMany).not.toHaveBeenCalled();
   });
 
   it('lists changes newest first with a deterministic id tiebreaker', async () => {
     const { prisma, service } = build();
-    prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+    prisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
     prisma.employmentChange.findMany.mockResolvedValue([]);
 
-    await service.list('user-1');
+    await service.list('user-1', 'ws-1');
 
     expect(prisma.employmentChange.findMany).toHaveBeenCalledWith({
       where: { userId: 'user-1' },

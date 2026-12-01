@@ -108,7 +108,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
             strokeWidth={2}
             strokeColor={allowed ? colors.primary : colors.dangerText}
             fillColor={
-              allowed ? 'rgba(0, 44, 82, 0.16)' : 'rgba(220, 38, 38, 0.16)'
+              allowed ? 'rgba(13, 148, 136, 0.16)' : 'rgba(225, 29, 72, 0.16)'
             }
           />
           <Marker coordinate={{ latitude, longitude }} title={addressLabel}>
@@ -134,7 +134,7 @@ export const LiveLocationMap: React.FC<LiveLocationMapProps> = ({
       style={[
         styles.container,
         {
-          backgroundColor: colors.isDark ? colors.surfaceSubtle : '#E8EEF5',
+          backgroundColor: colors.surfaceSubtle,
         },
       ]}
     >

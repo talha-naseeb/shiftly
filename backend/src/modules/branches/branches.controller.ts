@@ -18,22 +18,25 @@ export class BranchesController {
   @Get()
   @ApiOperation({ summary: 'List all active office branches and geofence radii' })
   @ApiResponse({ status: 200, description: 'List of branches' })
-  async getBranches() {
-    return this.branchesService.findAll();
+  async getBranches(@CurrentUser() user: AuthenticatedUser) {
+    return this.branchesService.findAll(user.workspaceId);
   }
 
   @Get('admin')
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'List branch configuration and operational counts for the administration console only' })
-  async getAdminBranches() {
-    return this.branchesService.findAllForAdmin();
+  async getAdminBranches(@CurrentUser() user: AuthenticatedUser) {
+    return this.branchesService.findAllForAdmin(user.workspaceId);
   }
 
   @Get(':id')
   @ApiOperation({ summary: 'Get details of a specific branch' })
-  async getBranchById(@Param('id') id: string) {
-    return this.branchesService.findById(id);
+  async getBranchById(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+  ) {
+    return this.branchesService.findById(id, user.workspaceId);
   }
 
   @Post()
@@ -44,7 +47,7 @@ export class BranchesController {
     @Body() createDto: CreateBranchDto,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.branchesService.create(createDto, actor?.id);
+    return this.branchesService.create(createDto, actor?.id, actor?.workspaceId);
   }
 
   @Patch(':id')
@@ -56,7 +59,7 @@ export class BranchesController {
     @Body() updateDto: UpdateBranchDto,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.branchesService.update(id, updateDto, actor?.id);
+    return this.branchesService.update(id, updateDto, actor?.id, actor?.workspaceId);
   }
 
   @Delete(':id')
@@ -67,6 +70,6 @@ export class BranchesController {
     @Param('id') id: string,
     @CurrentUser() actor?: AuthenticatedUser,
   ) {
-    return this.branchesService.remove(id, actor?.id);
+    return this.branchesService.remove(id, actor?.id, actor?.workspaceId);
   }
 }

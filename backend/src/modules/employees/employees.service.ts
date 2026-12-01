@@ -12,16 +12,22 @@ import { AuditService } from '../../common/services/audit.service';
 import { SessionService } from '../auth/session.service';
 import { AuthenticatedUser } from '../../common/decorators/current-user.decorator';
 import { OrganizationGuardService } from './organization-guard.service';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 import { CreateEmployeeDto, UpdateEmployeeDto } from './dto/employees.dto';
 import {
   AdminEmployeeQueryDto,
   EmployeeStatusFilter,
 } from './dto/employee-admin.dto';
 import { generateTemporaryPassword } from './credentials.util';
+import {
+  ListQueryOptions,
+  resolveListPagination,
+} from '../../common/utils/pagination.util';
 
 export interface EmployeeRequester {
   id: string;
   role: string;
+  workspaceId?: string | null;
 }
 
 const FULL_PROFILE_ROLES = new Set(['HR_ADMIN', 'SUPER_ADMIN']);
@@ -72,10 +78,22 @@ export class EmployeesService {
     private organizationGuard: OrganizationGuardService,
     private sessionService: SessionService,
     private audit: AuditService,
+    private queue: OutboxQueueService,
   ) {}
 
-  async findAll(query?: { search?: string; department?: string; branchId?: string }) {
-    const where: any = { isActive: true };
+  async findAll(
+    query?: {
+      search?: string;
+      department?: string;
+      branchId?: string;
+    } & ListQueryOptions,
+    workspaceId?: string | null,
+  ) {
+    const wsId = this.requireWorkspaceId(workspaceId);
+    const where: any = {
+      isActive: true,
+      memberships: { some: { workspaceId: wsId, status: 'ACTIVE' } },
+    };
 
     if (query?.department) {
       where.department = query.department;
@@ -94,6 +112,10 @@ export class EmployeesService {
       ];
     }
 
+    // Phase E (WS4): the directory list was uncapped; it stays uncapped by
+    // default (mobile directory expects the full roster) and gains
+    // ?limit=&offset= paging for large workspaces.
+    const page = resolveListPagination(query);
     return this.prisma.user.findMany({
       where,
       select: {
@@ -116,10 +138,20 @@ export class EmployeesService {
         },
       },
       orderBy: { employeeId: 'asc' },
+      take: page.take,
+      skip: page.skip,
     });
   }
 
   async findById(id: string, requester: EmployeeRequester) {
+    // Non-self access is tenant-scoped: the target must be an active member
+    // of the caller's workspace, otherwise the employee is treated as not
+    // found (no cross-tenant existence leak).
+    if (requester.id !== id) {
+      const wsId = this.requireWorkspaceId(requester.workspaceId);
+      await this.assertUserInWorkspace(id, wsId);
+    }
+
     const canViewFullProfile =
       requester.id === id || FULL_PROFILE_ROLES.has(requester.role);
 
@@ -171,6 +203,23 @@ export class EmployeesService {
     return safeUser;
   }
 
+  private requireWorkspaceId(workspaceId?: string | null): string {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    return workspaceId;
+  }
+
+  private async assertUserInWorkspace(userId: string, workspaceId: string) {
+    const membership = await this.prisma.membership.findFirst({
+      where: { workspaceId, userId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!membership) {
+      throw new NotFoundException(`Employee ${userId} not found.`);
+    }
+  }
+
   private async ensureEmployeeExists(id: string) {
     const employee = await this.prisma.user.findUnique({
       where: { id },
@@ -182,10 +231,13 @@ export class EmployeesService {
     }
   }
 
-  async findAllForAdmin(query: AdminEmployeeQueryDto) {
+  async findAllForAdmin(query: AdminEmployeeQueryDto, workspaceId?: string | null) {
+    const wsId = this.requireWorkspaceId(workspaceId);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 25;
-    const where: any = {};
+    const where: any = {
+      memberships: { some: { workspaceId: wsId, status: 'ACTIVE' } },
+    };
 
     if (query.status === EmployeeStatusFilter.ACTIVE) where.isActive = true;
     if (query.status === EmployeeStatusFilter.INACTIVE) where.isActive = false;
@@ -249,10 +301,48 @@ export class EmployeesService {
     return { items, total, page, pageSize };
   }
 
+  private async assertWorkspaceSeatAvailable(workspaceId?: string) {
+    if (!workspaceId || !(this.prisma as any).workspace?.findUnique) return;
+    const ws = await (this.prisma as any).workspace.findUnique({
+      where: { id: workspaceId },
+      include: { subscription: true },
+    });
+    if (!ws) return;
+    if (ws.type === 'PERSONAL') {
+      throw new ForbiddenException({
+        code: 'PLAN_SEAT_LIMIT',
+        message: 'Personal workspaces cannot add team members. Convert to a Business workspace first.',
+      });
+    }
+    const subStatus = ws.subscription?.status ?? 'ACTIVE';
+    if (subStatus !== 'ACTIVE' && subStatus !== 'TRIALING') {
+      throw new ForbiddenException({
+        code: 'SUBSCRIPTION_INACTIVE',
+        message: 'Workspace subscription is not active.',
+      });
+    }
+    const seatLimit = ws.subscription?.seatsPurchased;
+    if (typeof seatLimit === 'number' && seatLimit > 0) {
+      const usedSeats = await (this.prisma as any).membership.count({
+        where: { workspaceId, status: 'ACTIVE' },
+      });
+      if (usedSeats >= seatLimit) {
+        throw new ForbiddenException({
+          code: 'PLAN_SEAT_LIMIT',
+          message: `Workspace seat limit (${seatLimit}) reached. Upgrade seats to add more employees.`,
+        });
+      }
+    }
+  }
+
   async create(dto: CreateEmployeeDto, actor: AuthenticatedUser) {
+    // Admin create flow: fail closed without a workspace context so the new
+    // employee, membership and leave balances are always tenant-scoped.
+    this.requireWorkspaceId(actor.workspaceId);
     if (dto.role === 'SUPER_ADMIN' && actor.role !== 'SUPER_ADMIN') {
       throw new ForbiddenException('Only a Super Admin can create another Super Admin.');
     }
+    await this.assertWorkspaceSeatAvailable(actor.workspaceId);
 
     const existing = await this.prisma.user.findFirst({
       where: {
@@ -326,7 +416,7 @@ export class EmployeesService {
       });
       await tx.leaveBalance.createMany({
         data: balances.map((balance) => ({
-          ...(actor.workspaceId ? { workspaceId: actor.workspaceId } : {}),
+          workspaceId: actor.workspaceId as string,
           userId: created.id,
           leaveType: balance.leaveType,
           totalDays: balance.totalDays,
@@ -366,9 +456,18 @@ export class EmployeesService {
           },
         });
       }
+      if ((tx as any).onboardingTask?.createMany) {
+        await (tx as any).onboardingTask.createMany({
+          data: [
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Upload National ID / Iqama & Passport', category: 'DOCS' },
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Verify Bank IBAN for WPS Payroll', category: 'FINANCE' },
+            { workspaceId: actor.workspaceId ?? null, userId: created.id, flow: 'ONBOARDING', title: 'Provision Work Email & Device Access', category: 'IT' },
+          ],
+        });
+      }
       await this.audit.record(
         {
-          ...(actor.workspaceId ? { workspaceId: actor.workspaceId } : {}),
+          workspaceId: actor.workspaceId,
           actorUserId: actor.id,
           action: 'EMPLOYEE_CREATED',
           resource: 'User',
@@ -380,22 +479,19 @@ export class EmployeesService {
     });
 
     try {
-      await (this.prisma as any).integrationOutboxEvent?.create({
-        data: {
-          provider: 'OUTLOOK',
-          eventType: 'EMPLOYEE_WELCOME_EMAIL',
-          idempotencyKey: `welcome-email-${employee.id}`,
-          status: 'DELIVERED',
-          attempts: 1,
-          externalId: `mail-welcome-${employee.employeeId}`,
-          payloadJson: {
-            to: employee.email,
-            employeeId: employee.employeeId,
-            fullName: employee.fullName,
-            role: employee.role,
-            subject: 'Welcome to Shiftly — Your Account & Temporary Password',
-            mustChangePassword: true,
-          },
+      await this.queue.enqueue({
+        idempotencyKey: `EMAIL:WELCOME:${employee.id}`,
+        provider: 'EMAIL',
+        eventType: 'EMPLOYEE_WELCOME_EMAIL',
+        resourceId: employee.id,
+        payloadJson: {
+          to: employee.email,
+          employeeId: employee.employeeId,
+          fullName: employee.fullName,
+          role: employee.role,
+          workspaceId: actor.workspaceId ?? null,
+          subject: 'Welcome to Shiftly — Your Account & Temporary Password',
+          mustChangePassword: true,
         },
       });
       await (this.prisma as any).notification?.create({
@@ -407,7 +503,7 @@ export class EmployeesService {
           titleAr: 'مرحباً بك في شفتلي',
           body: `Your Shiftly account (${employee.employeeId}) is ready. Please change your temporary password on first sign-in.`,
           bodyAr: `تم إعداد حسابك في شفتلي (${employee.employeeId}). يرجى تغيير كلمة المرور المؤقتة عند تسجيل الدخول الأول.`,
-          dataJson: { action: 'EMPLOYEE_CREATED', emailDispatched: true },
+          dataJson: { action: 'EMPLOYEE_CREATED', emailQueued: true },
         },
       });
     } catch {
@@ -418,8 +514,14 @@ export class EmployeesService {
     return { employee: safeUser, temporaryPassword, emailNotificationDispatched: true };
   }
 
-  async update(id: string, dto: UpdateEmployeeDto, actor: AuthenticatedUser) {
-    await this.ensureEmployeeExists(id);
+  async update(
+    id: string,
+    dto: UpdateEmployeeDto,
+    actor: AuthenticatedUser,
+    workspaceId?: string | null,
+  ) {
+    const wsId = this.requireWorkspaceId(workspaceId ?? actor.workspaceId);
+    await this.assertUserInWorkspace(id, wsId);
     const data: any = { ...dto };
     if (dto.firstName || dto.lastName) {
       const current = await this.prisma.user.findUniqueOrThrow({
@@ -447,8 +549,14 @@ export class EmployeesService {
    * and the audit trail is written together with those changes. Sessions are
    * revoked only once the transaction has committed.
    */
-  async deactivate(id: string, reason: string, actor: AuthenticatedUser) {
-    await this.ensureEmployeeExists(id);
+  async deactivate(
+    id: string,
+    reason: string,
+    actor: AuthenticatedUser,
+    workspaceId?: string | null,
+  ) {
+    const wsId = this.requireWorkspaceId(workspaceId ?? actor.workspaceId);
+    await this.assertUserInWorkspace(id, wsId);
     const target = await this.prisma.user.findUniqueOrThrow({
       where: { id },
       select: { role: true },
@@ -473,6 +581,15 @@ export class EmployeesService {
         },
       });
       await tx.user.update({ where: { id }, data: { isActive: false } });
+      if ((tx as any).onboardingTask?.createMany) {
+        await (tx as any).onboardingTask.createMany({
+          data: [
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Revoke IT & Building Access', category: 'IT' },
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Calculate Final Settlement & EOSB', category: 'FINANCE' },
+            { workspaceId: actor.workspaceId ?? null, userId: id, flow: 'OFFBOARDING', title: 'Issue Experience & Clearance Letter', category: 'HR' },
+          ],
+        });
+      }
       await this.audit.record(
         {
           actorUserId: actor.id,
@@ -494,17 +611,27 @@ export class EmployeesService {
    * Reports how many requests are waiting on a manager before HR deactivates
    * them. The count is advisory: it warns the operator, it does not block.
    */
-  async pendingApprovals(id: string) {
-    await this.ensureEmployeeExists(id);
-    return { pendingApprovals: await this.organizationGuard.pendingApprovalsFor(id) };
+  async pendingApprovals(id: string, workspaceId?: string | null) {
+    const wsId = this.requireWorkspaceId(workspaceId);
+    await this.assertUserInWorkspace(id, wsId);
+    return {
+      pendingApprovals: await this.organizationGuard.pendingApprovalsFor(id, wsId),
+    };
   }
 
   /**
    * Reactivation re-enables the account. Sessions are not recreated; the
    * employee signs in again.
    */
-  async reactivate(id: string, reason: string, actor: AuthenticatedUser) {
-    await this.ensureEmployeeExists(id);
+  async reactivate(
+    id: string,
+    reason: string,
+    actor: AuthenticatedUser,
+    workspaceId?: string | null,
+  ) {
+    const wsId = this.requireWorkspaceId(workspaceId ?? actor.workspaceId);
+    await this.assertUserInWorkspace(id, wsId);
+    await this.assertWorkspaceSeatAvailable(actor.workspaceId);
 
     await this.prisma.$transaction(async (tx) => {
       await tx.user.update({ where: { id }, data: { isActive: true } });
@@ -527,8 +654,13 @@ export class EmployeesService {
    * and its audit row commit together; live sessions are revoked only once that
    * transaction has committed so a rolled-back reset leaves no signed-in gap.
    */
-  async resetPassword(id: string, actor: AuthenticatedUser) {
-    await this.ensureEmployeeExists(id);
+  async resetPassword(
+    id: string,
+    actor: AuthenticatedUser,
+    workspaceId?: string | null,
+  ) {
+    const wsId = this.requireWorkspaceId(workspaceId ?? actor.workspaceId);
+    await this.assertUserInWorkspace(id, wsId);
     const target = await this.prisma.user.findUniqueOrThrow({
       where: { id },
       select: { role: true },
@@ -565,19 +697,16 @@ export class EmployeesService {
     await this.sessionService.revokeAllForUser(id, 'ADMIN_REVOKE');
 
     try {
-      await (this.prisma as any).integrationOutboxEvent?.create({
-        data: {
-          provider: 'OUTLOOK',
-          eventType: 'EMPLOYEE_PASSWORD_RESET_EMAIL',
-          idempotencyKey: `admin-pwd-reset-${id}-${Date.now()}`,
-          status: 'DELIVERED',
-          attempts: 1,
-          externalId: `mail-admin-reset-${id}`,
-          payloadJson: {
-            userId: id,
-            subject: 'Shiftly — Your Password Has Been Reset by HR',
-            mustChangePassword: true,
-          },
+      await this.queue.enqueue({
+        idempotencyKey: `EMAIL:ADMIN_PWD_RESET:${id}:${passwordHash.slice(-12)}`,
+        provider: 'EMAIL',
+        eventType: 'EMPLOYEE_PASSWORD_RESET_EMAIL',
+        resourceId: id,
+        payloadJson: {
+          userId: id,
+          workspaceId: wsId,
+          subject: 'Shiftly — Your Password Has Been Reset by HR',
+          mustChangePassword: true,
         },
       });
       await (this.prisma as any).notification?.create({
@@ -589,7 +718,7 @@ export class EmployeesService {
           titleAr: 'تمت إعادة تعيين كلمة المرور من قبل الموارد البشرية',
           body: 'Your password was reset by HR. Use your temporary password and update it on next sign-in.',
           bodyAr: 'تمت إعادة تعيين كلمة المرور الخاصة بك. استخدم كلمة المرور المؤقتة وقم بتحديثها عند الدخول القادم.',
-          dataJson: { action: 'EMPLOYEE_PASSWORD_RESET', emailDispatched: true },
+          dataJson: { action: 'EMPLOYEE_PASSWORD_RESET', emailQueued: true },
         },
       });
     } catch {
@@ -597,5 +726,68 @@ export class EmployeesService {
     }
 
     return { temporaryPassword, emailNotificationDispatched: true };
+  }
+
+  // A checklist is tenant data: a foreign workspace must get 404 rather than an
+  // empty 200 (which confirms the employee exists) or a cross-tenant write.
+  private async requireChecklistScope(
+    userId: string,
+    actor: AuthenticatedUser,
+  ) {
+    const workspaceId = this.requireWorkspaceId(actor.workspaceId);
+    const isHr = actor.role === 'HR_ADMIN' || actor.role === 'SUPER_ADMIN';
+    if (!isHr && actor.id !== userId) {
+      throw new ForbiddenException('You can only view your own checklist.');
+    }
+    await this.assertUserInWorkspace(userId, workspaceId);
+    return workspaceId;
+  }
+
+  async getChecklist(userId: string, actor: AuthenticatedUser) {
+    const workspaceId = await this.requireChecklistScope(userId, actor);
+    return this.prisma.onboardingTask.findMany({
+      where: { userId, workspaceId },
+      orderBy: [{ flow: 'asc' }, { createdAt: 'asc' }],
+    });
+  }
+
+  async addChecklistTask(
+    userId: string,
+    dto: { flow?: 'ONBOARDING' | 'OFFBOARDING'; title: string; category?: 'DOCS' | 'IT' | 'HR' | 'FINANCE' },
+    actor: AuthenticatedUser,
+  ) {
+    const workspaceId = await this.requireChecklistScope(userId, actor);
+    return this.prisma.onboardingTask.create({
+      data: {
+        workspaceId,
+        userId,
+        flow: dto.flow ?? 'ONBOARDING',
+        title: dto.title.trim(),
+        category: dto.category ?? 'HR',
+      },
+    });
+  }
+
+  async toggleChecklistTask(
+    userId: string,
+    taskId: string,
+    status: 'PENDING' | 'DONE',
+    actor: AuthenticatedUser,
+  ) {
+    const workspaceId = await this.requireChecklistScope(userId, actor);
+    const task = await this.prisma.onboardingTask.findFirst({
+      where: { id: taskId, userId, workspaceId },
+    });
+    if (!task) {
+      throw new NotFoundException('Checklist task not found.');
+    }
+    return this.prisma.onboardingTask.update({
+      where: { id: taskId },
+      data: {
+        status,
+        completedAt: status === 'DONE' ? new Date() : null,
+        completedById: status === 'DONE' ? actor.id : null,
+      },
+    });
   }
 }

@@ -4,6 +4,7 @@ import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../database/prisma.service';
 import { SessionService } from './session.service';
+import { mapMembershipRoleToUserRole } from '../workspaces/entitlements';
 
 export interface JwtPayload {
   sub: string;
@@ -13,6 +14,7 @@ export interface JwtPayload {
   branchId?: string | null;
   name: string;
   canAccessWebAdmin?: boolean;
+  isPlatformAdmin?: boolean;
   sid?: string;
   workspaceId?: string | null;
   membershipId?: string | null;
@@ -57,6 +59,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         firstName: true,
         lastName: true,
         canAccessWebAdmin: true,
+        isPlatformAdmin: true,
         isActive: true,
         mustChangePassword: true,
       },
@@ -79,6 +82,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           role: true,
           status: true,
           sessionVersion: true,
+          workspace: { select: { status: true } },
         },
       });
       if (
@@ -86,12 +90,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         membership.userId !== user.id ||
         (workspaceId && membership.workspaceId !== workspaceId) ||
         membership.status !== 'ACTIVE' ||
+        membership.workspace.status !== 'ACTIVE' ||
         (typeof payload.sv === 'number' && membership.sessionVersion !== payload.sv)
       ) {
         throw new UnauthorizedException('Your workspace membership session is no longer valid. Sign in again.');
       }
       workspaceId = membership.workspaceId;
-      workspaceRole = membership.role;
+      // Normalize the membership role to the UserRole vocabulary guards and
+      // services compare against (MembershipRole.OWNER == tenant SUPER_ADMIN).
+      workspaceRole = mapMembershipRoleToUserRole(membership.role);
     }
 
     return {
@@ -99,9 +106,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       employeeId: user.employeeId,
       email: user.email,
       role: user.role,
+      // Tenant authorization must use the membership role of the ACTIVE
+      // workspace, not the global User.role (Phase A RC-1). Global role is
+      // only the fallback when there is no workspace context.
+      effectiveRole: workspaceRole ?? user.role,
       branchId: user.branchId,
       name: `${user.firstName} ${user.lastName}`,
       canAccessWebAdmin: user.canAccessWebAdmin,
+      isPlatformAdmin: user.isPlatformAdmin,
       sessionId: session.id,
       mustChangePassword: user.mustChangePassword,
       workspaceId,

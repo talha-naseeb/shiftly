@@ -1,5 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger, NotFoundException, OnModuleInit } from '@nestjs/common';
+import { DevicePlatform, IntegrationOutboxEvent, IntegrationProvider, NotificationType } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
+import { randomUUID } from 'crypto';
+import { OutboxDeliveryHandler, OutboxHandlerRegistry } from '../queue/outbox-handler';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 import {
   CreateNotificationDto,
   HrDocumentRequestDto,
@@ -7,15 +11,23 @@ import {
   NotificationQueryDto,
   RegisterDeviceTokenDto,
 } from './dto/notifications.dto';
-import { DevicePlatform, NotificationType } from '@prisma/client';
+
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(NotificationsService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queue?: OutboxQueueService,
+  ) {}
 
   /**
-   * Creates a durable persisted notification for a recipient user
-   * and dispatches push notifications to any registered device tokens.
+   * Creates a durable persisted notification for a recipient user and queues the
+   * push delivery. The Notification row is the source of truth (the in-app centre
+   * reads it), so an unreachable push provider can never lose the message: the
+   * outbox row retries and dead-letters independently of this request.
    */
   async createNotification(dto: CreateNotificationDto) {
     const created = await this.prisma.notification.create({
@@ -32,43 +44,130 @@ export class NotificationsService {
       },
     });
 
-    await this.dispatchPushToDevices(dto.userId, dto.title, dto.body, dto.dataJson);
+    await this.queue?.enqueue({
+      idempotencyKey: `PUSH:NOTIFICATION:${created.id}`,
+      provider: 'PUSH',
+      eventType: 'DEVICE_PUSH_DISPATCH',
+      resourceId: created.id,
+      payloadJson: {
+        userId: created.userId,
+        title: created.title,
+        body: created.body,
+        dataJson: created.dataJson ?? {},
+        workspaceId: dto.workspaceId ?? null,
+      },
+    });
     return created;
   }
 
-  private async dispatchPushToDevices(
-    userId: string,
-    title: string,
-    body: string,
-    data?: Record<string, any>,
-  ) {
-    try {
-      const tokens =
-        (await (this.prisma as any).deviceToken?.findMany({
-          where: { userId },
-        })) ?? [];
-      const expoTokens = tokens
-        .map((t: any) => t.token)
-        .filter((tok: string) => typeof tok === 'string' && tok.startsWith('ExponentPushToken['));
+  /**
+   * Bulk variant for nightly/reminder batches: one notification insert per
+   * recipient plus one queued push per recipient, no network call in the request.
+   */
+  async createNotifications(dtos: CreateNotificationDto[]) {
+    if (dtos.length === 0) return [];
 
-      if (expoTokens.length > 0 && typeof fetch === 'function') {
-        await fetch('https://exp.host/--/api/v2/push/send', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(
-            expoTokens.map((to: string) => ({
-              to,
-              sound: 'default',
-              title,
-              body,
-              data: data ?? {},
-            })),
-          ),
-        }).catch(() => undefined);
-      }
-    } catch {
-      // Non-blocking in unit-test or offline environments
+    const rows = dtos.map((dto) => ({
+      id: randomUUID(),
+      userId: dto.userId,
+      actorId: dto.actorId ?? null,
+      type: dto.type ?? NotificationType.SYSTEM,
+      title: dto.title,
+      titleAr: dto.titleAr,
+      body: dto.body,
+      bodyAr: dto.bodyAr,
+      dataJson: dto.dataJson ?? {},
+      read: false,
+    }));
+
+    await this.prisma.notification.createMany({ data: rows });
+    await this.queue?.enqueueMany(
+      rows.map((row, index) => ({
+        idempotencyKey: `PUSH:NOTIFICATION:${row.id}`,
+        provider: 'PUSH' as IntegrationProvider,
+        eventType: 'DEVICE_PUSH_DISPATCH',
+        resourceId: row.id,
+        payloadJson: {
+          userId: row.userId,
+          title: row.title,
+          body: row.body,
+          dataJson: row.dataJson ?? {},
+          workspaceId: dtos[index]?.workspaceId ?? null,
+        },
+      })),
+    );
+
+    return rows;
+  }
+
+  /**
+   * PushOutboxHandler delivery step: fan the notification out to the recipient's
+   * registered Expo tokens. Throws on a transport failure so the queue retries;
+   * a user with no registered device is a successful no-op.
+   */
+  async dispatchPush(event: IntegrationOutboxEvent): Promise<string | null> {
+    const payload = (event.payloadJson ?? {}) as {
+      userId?: string;
+      title?: string;
+      body?: string;
+      dataJson?: Record<string, unknown>;
+    };
+    if (!payload.userId) {
+      throw new Error('Push outbox row is missing a userId.');
     }
+
+    const tokens = await this.prisma.deviceToken.findMany({
+      where: { userId: payload.userId },
+      select: { id: true, token: true },
+    });
+    const expoTokens = tokens
+      .map((t) => t.token)
+      .filter((token) => token.startsWith('ExponentPushToken['));
+    if (expoTokens.length === 0) return null;
+    if (typeof fetch !== 'function') {
+      throw new Error('No fetch implementation available for push delivery.');
+    }
+
+    const res = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        expoTokens.map((to) => ({
+          to,
+          sound: 'default',
+          title: payload.title ?? '',
+          body: payload.body ?? '',
+          data: payload.dataJson ?? {},
+        })),
+      ),
+    });
+    if (!res.ok) {
+      throw new Error(`Expo push relay returned HTTP ${res.status}`);
+    }
+
+    const body = (await res.json().catch(() => null)) as
+      | { data?: Array<{ status: string; id?: string; message?: string }> }
+      | null;
+    const tickets = body?.data ?? [];
+
+    // An unregistered device is permanent, not transient: drop the token so the
+    // next notification does not retry against it forever.
+    const deadTokens = tickets
+      .map((ticket, index) =>
+        ticket.status === 'error' && ticket.message === 'DeviceNotRegistered'
+          ? expoTokens[index]
+          : null,
+      )
+      .filter((token): token is string => Boolean(token));
+    if (deadTokens.length > 0) {
+      await this.prisma.deviceToken
+        .deleteMany({ where: { token: { in: deadTokens } } })
+        .catch(() => undefined);
+    }
+
+    const delivered = tickets.filter((t) => t.status === 'ok' && t.id);
+    if (delivered.length === 0) return null;
+    return delivered.map((t) => t.id).join(',');
   }
 
   /**
@@ -183,18 +282,26 @@ export class NotificationsService {
   async sendMissingAttendanceReminders(
     dto: MissingAttendanceReminderDto = {},
     actorUserId?: string,
+    workspaceId?: string | null,
   ) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
     const dateIso =
       dto.dateIso?.trim() ||
       new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 
     const activeEmployees = await this.prisma.user.findMany({
-      where: { isActive: true, isAttendanceExempt: false },
+      where: {
+        isActive: true,
+        isAttendanceExempt: false,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: { id: true, employeeId: true, fullName: true, email: true },
     });
 
     const attendanceDays = await this.prisma.attendanceDay.findMany({
-      where: { dateIso },
+      where: { dateIso, workspaceId },
       select: { userId: true, status: true, firstCheckInAt: true, lastCheckOutAt: true },
     });
     const byUser = new Map(attendanceDays.map((d) => [d.userId, d]));
@@ -204,43 +311,47 @@ export class NotificationsService {
       employeeId: string;
       reminderType: 'MISSING_CHECK_IN' | 'MISSING_CHECK_OUT';
     }> = [];
+    const batch: CreateNotificationDto[] = [];
 
     for (const emp of activeEmployees) {
       const day = byUser.get(emp.id);
-      if (!day || !day.firstCheckInAt) {
-        await this.createNotification({
-          userId: emp.id,
-          actorId: actorUserId,
-          type: NotificationType.ATTENDANCE_ALERT,
-          title: 'Attendance Reminder: Clock-In Pending',
-          titleAr: 'تذكير الحضور: لم يتم تسجيل الدخول بعد',
-          body: `You have not recorded a clock-in for ${dateIso}. Please punch in or submit a request if you are on leave.`,
-          bodyAr: `لم يتم تسجيل حضورك ليوم ${dateIso}. يرجى تسجيل الحضور عبر التطبيق.`,
-          dataJson: { action: 'MISSING_CHECK_IN', dateIso },
-        });
-        details.push({
-          userId: emp.id,
-          employeeId: emp.employeeId,
-          reminderType: 'MISSING_CHECK_IN',
-        });
-      } else if (day.status === 'INCOMPLETE' || !day.lastCheckOutAt) {
-        await this.createNotification({
-          userId: emp.id,
-          actorId: actorUserId,
-          type: NotificationType.ATTENDANCE_ALERT,
-          title: 'Attendance Reminder: Check-Out Pending',
-          titleAr: 'تذكير الانصراف: جلسة العمل لا تزال مفتوحة',
-          body: `Your attendance session for ${dateIso} is still open. Please remember to check out when finishing your shift.`,
-          bodyAr: `جلسة الحضور ليوم ${dateIso} لا تزال مفتوحة. يرجى تسجيل الانصراف عند انتهاء الدوام.`,
-          dataJson: { action: 'MISSING_CHECK_OUT', dateIso },
-        });
-        details.push({
-          userId: emp.id,
-          employeeId: emp.employeeId,
-          reminderType: 'MISSING_CHECK_OUT',
-        });
-      }
+      const missingCheckIn = !day || !day.firstCheckInAt;
+      const missingCheckOut =
+        !missingCheckIn && (day.status === 'INCOMPLETE' || !day.lastCheckOutAt);
+      if (!missingCheckIn && !missingCheckOut) continue;
+
+      batch.push({
+        userId: emp.id,
+        actorId: actorUserId,
+        type: NotificationType.ATTENDANCE_ALERT,
+        title: missingCheckIn
+          ? 'Attendance Reminder: Clock-In Pending'
+          : 'Attendance Reminder: Check-Out Pending',
+        titleAr: missingCheckIn
+          ? 'تذكير الحضور: لم يتم تسجيل الدخول بعد'
+          : 'تذكير الانصراف: جلسة العمل لا تزال مفتوحة',
+        body: missingCheckIn
+          ? `You have not recorded a clock-in for ${dateIso}. Please punch in or submit a request if you are on leave.`
+          : `Your attendance session for ${dateIso} is still open. Please remember to check out when finishing your shift.`,
+        bodyAr: missingCheckIn
+          ? `لم يتم تسجيل حضورك ليوم ${dateIso}. يرجى تسجيل الحضور عبر التطبيق.`
+          : `جلسة الحضور ليوم ${dateIso} لا تزال مفتوحة. يرجى تسجيل الانصراف عند انتهاء الدوام.`,
+        dataJson: {
+          action: missingCheckIn ? 'MISSING_CHECK_IN' : 'MISSING_CHECK_OUT',
+          dateIso,
+        },
+        workspaceId,
+      });
+      details.push({
+        userId: emp.id,
+        employeeId: emp.employeeId,
+        reminderType: missingCheckIn ? 'MISSING_CHECK_IN' : 'MISSING_CHECK_OUT',
+      });
     }
+
+    // One bulk insert + one queued push per recipient: the request never waits on
+    // the push provider, so a 500-person org cannot time out the reminder run.
+    await this.createNotifications(batch);
 
     return {
       dateIso,
@@ -253,9 +364,15 @@ export class NotificationsService {
    * Sends a targeted HR document or compliance request notification (push + in-app + email outbox)
    * to a specific employee.
    */
-  async sendHrDocumentRequest(dto: HrDocumentRequestDto, actorUserId: string) {
-    const target = await this.prisma.user.findUnique({
-      where: { id: dto.userId },
+  async sendHrDocumentRequest(dto: HrDocumentRequestDto, actorUserId: string, workspaceId?: string | null) {
+    if (!workspaceId) {
+      throw new ForbiddenException('Workspace context is required.');
+    }
+    const target = await this.prisma.user.findFirst({
+      where: {
+        id: dto.userId,
+        memberships: { some: { workspaceId, status: 'ACTIVE' } },
+      },
       select: { id: true, employeeId: true, email: true, fullName: true },
     });
     if (!target) {
@@ -275,29 +392,23 @@ export class NotificationsService {
         documentType: dto.documentType,
         dueDateIso: dto.dueDateIso ?? null,
       },
+      workspaceId,
     });
 
-    try {
-      await (this.prisma as any).integrationOutboxEvent?.create({
-        data: {
-          provider: 'OUTLOOK',
-          eventType: 'HR_DOCUMENT_REQUEST_EMAIL',
-          idempotencyKey: `hr-doc-req-${target.id}-${Date.now()}`,
-          status: 'DELIVERED',
-          attempts: 1,
-          externalId: `mail-doc-req-${target.employeeId}`,
-          payloadJson: {
-            to: target.email,
-            employeeId: target.employeeId,
-            documentType: dto.documentType,
-            message: dto.message,
-            dueDateIso: dto.dueDateIso ?? null,
-          },
-        },
-      });
-    } catch {
-      // Non-blocking in unit tests
-    }
+    await this.queue?.enqueue({
+      idempotencyKey: `EMAIL:HR_DOC_REQUEST:${notification.id}`,
+      provider: 'EMAIL',
+      eventType: 'HR_DOCUMENT_REQUEST_EMAIL',
+      resourceId: target.id,
+      payloadJson: {
+        to: target.email,
+        employeeId: target.employeeId,
+        documentType: dto.documentType,
+        message: dto.message,
+        dueDateIso: dto.dueDateIso ?? null,
+        workspaceId: workspaceId ?? null,
+      },
+    });
 
     return {
       dispatched: true,
@@ -305,5 +416,27 @@ export class NotificationsService {
       employeeId: target.employeeId,
       documentType: dto.documentType,
     };
+  }
+}
+
+/**
+ * Registers the PUSH provider with the outbox registry so the worker owns retry
+ * and dead-lettering for device pushes.
+ */
+@Injectable()
+export class PushOutboxHandler implements OutboxDeliveryHandler, OnModuleInit {
+  readonly providers: IntegrationProvider[] = ['PUSH'];
+
+  constructor(
+    private readonly notifications: NotificationsService,
+    private readonly registry: OutboxHandlerRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.registry.register(this);
+  }
+
+  async deliver(event: IntegrationOutboxEvent): Promise<string | null> {
+    return this.notifications.dispatchPush(event);
   }
 }

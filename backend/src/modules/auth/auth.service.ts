@@ -26,6 +26,7 @@ import { createPublicKey, randomBytes, verify as verifySignature } from 'crypto'
 import * as bcrypt from 'bcryptjs';
 import { PrismaService } from '../../database/prisma.service';
 import { AuditService } from '../../common/services/audit.service';
+import { OutboxQueueService } from '../queue/outbox-queue.service';
 import { LoginDto, RegisterDto, SsoLoginDto } from './dto/login.dto';
 import {
   ChangePasswordDto,
@@ -53,6 +54,7 @@ interface SessionSubject {
   firstName: string;
   lastName: string;
   canAccessWebAdmin: boolean;
+  isPlatformAdmin?: boolean;
 }
 
 interface RequestMeta {
@@ -74,6 +76,7 @@ export class AuthService {
     private audit: AuditService,
     @Inject(forwardRef(() => WorkspacesService))
     private workspacesService: WorkspacesService,
+    private queue: OutboxQueueService,
   ) {}
 
   async register(dto: RegisterDto, meta: RequestMeta = {}) {
@@ -113,6 +116,14 @@ export class AuthService {
           fullNameAr: fullName,
           jobTitle: workspaceType === WorkspaceType.BUSINESS ? 'Workspace Owner' : 'Self',
           department: workspaceType === WorkspaceType.BUSINESS ? 'Executive' : 'Personal',
+          // Self-signup owners must not inherit the schema salary defaults
+          // (Basic 10,000 + allowances 3,500): a phantom salary on the owner
+          // profile pollutes the new workspace's payroll. Real figures are
+          // set later via Employment Change. Register path only — the
+          // platform wizard and employee-create paths are untouched.
+          basicSalarySar: 0,
+          housingAllowanceSar: 0,
+          transportAllowanceSar: 0,
           isRemoteAllowed: workspaceType === WorkspaceType.PERSONAL,
           canAccessWebAdmin: workspaceType === WorkspaceType.BUSINESS,
         },
@@ -256,7 +267,7 @@ export class AuthService {
         ipAddress: meta.ipAddress,
       });
       throw new ForbiddenException(
-        'This account is not authorized to access the MacqHR administration console.',
+        'This account is not authorized to access the Shiftly administration console.',
       );
     }
     const tokens = await this.establishSession(user, meta);
@@ -336,8 +347,14 @@ export class AuthService {
     if (rotated.membershipId && rotated.workspaceId) {
       const membership = await this.prisma.membership.findUnique({
         where: { id: rotated.membershipId },
+        include: { workspace: { select: { status: true } } },
       });
-      if (!membership || membership.status !== 'ACTIVE' || membership.workspaceId !== rotated.workspaceId) {
+      if (
+        !membership ||
+        membership.status !== 'ACTIVE' ||
+        membership.workspace.status !== 'ACTIVE' ||
+        membership.workspaceId !== rotated.workspaceId
+      ) {
         await this.sessionService.revoke(rotated.sessionId, SessionRevokeReason.DEACTIVATED);
         throw new UnauthorizedException('Your workspace membership is no longer active.');
       }
@@ -583,19 +600,15 @@ export class AuthService {
       );
 
       try {
-        await (this.prisma as any).integrationOutboxEvent?.create({
-          data: {
-            provider: 'OUTLOOK',
-            eventType: 'AUTH_PASSWORD_RESET_EMAIL',
-            idempotencyKey: `pwd-reset-${user.id}-${Date.now()}`,
-            status: 'DELIVERED',
-            attempts: 1,
-            externalId: `mail-pwd-reset-${user.id}`,
-            payloadJson: {
-              to: user.email,
-              subject: 'Shiftly Password Reset Request',
-              expiresInMinutes: 15,
-            },
+        await this.queue.enqueue({
+          idempotencyKey: `EMAIL:PWD_RESET:${user.id}:${resetToken.slice(-12)}`,
+          provider: 'EMAIL',
+          eventType: 'AUTH_PASSWORD_RESET_EMAIL',
+          resourceId: user.id,
+          payloadJson: {
+            to: user.email,
+            subject: 'Shiftly Password Reset Request',
+            expiresInMinutes: 15,
           },
         });
         await (this.prisma as any).notification?.create({
@@ -617,7 +630,7 @@ export class AuthService {
         actorUserId: user.id,
         action: 'AUTH_FORGOT_PASSWORD_REQUESTED',
         resource: 'User',
-        details: { email: user.email, emailDispatched: true },
+        details: { email: user.email, emailQueued: true },
         ipAddress: meta.ipAddress,
       });
 
@@ -804,6 +817,7 @@ export class AuthService {
       branchId: user.branchId,
       name: `${user.firstName} ${user.lastName}`,
       canAccessWebAdmin: user.canAccessWebAdmin,
+      isPlatformAdmin: Boolean(user.isPlatformAdmin),
       sid: sessionId,
       ...(workspaceContext
         ? {
@@ -876,6 +890,7 @@ export class AuthService {
       manager: user.manager,
       avatarUrl: user.avatarUrl,
       canAccessWebAdmin: user.canAccessWebAdmin,
+      isPlatformAdmin: Boolean(user.isPlatformAdmin),
       branch: user.branch
         ? {
             id: user.branch.id,

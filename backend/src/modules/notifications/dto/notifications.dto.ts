@@ -52,6 +52,14 @@ export class CreateNotificationDto {
   @IsObject()
   @IsOptional()
   dataJson?: Record<string, any>;
+
+  @ApiPropertyOptional({
+    description:
+      'Owning workspace ID; stamped onto the queued push payload so the outbox row is attributed to the workspace (Phase D)',
+  })
+  @IsString()
+  @IsOptional()
+  workspaceId?: string | null;
 }
 
 export class RegisterDeviceTokenDto {
