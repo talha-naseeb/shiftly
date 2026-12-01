@@ -133,7 +133,7 @@ describe('Phase B: Device attestation & replay protection (e2e)', () => {
 
     const body = basePunch('CHECK_IN');
     const honest = sign(user.id, device.deviceId, device.secret, body);
-    const corrupted = (honest.endsWith('f') ? '0' : 'f') + honest.slice(1);
+    const corrupted = (honest.startsWith('f') ? '0' : 'f') + honest.slice(1);
 
     const res = await request(app.getHttpServer())
       .post('/api/attendance/punch')

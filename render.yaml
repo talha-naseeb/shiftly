@@ -31,7 +31,7 @@ services:
       - key: DEVICE_KEY_ENCRYPTION_SECRET
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://shiftly-admin-center.vercel.app,http://localhost:5173,http://localhost:8081
+        value: https://shiftly-admin-center.vercel.app
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_UNPOOLED
