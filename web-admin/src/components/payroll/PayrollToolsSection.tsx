@@ -120,37 +120,42 @@ export const PayrollToolsSection: React.FC<PayrollToolsSectionProps> = ({
             }
           />
           <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
               {integrations.map((cfg) => (
                 <div
                   key={cfg.provider}
-                  className="p-4 rounded-xl bg-surface-subtle border border-line space-y-3"
+                  className="min-w-0 flex flex-col justify-between p-4 rounded-xl bg-surface-subtle border border-line gap-3"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-xs text-ink-primary">{cfg.provider}</span>
-                    <Badge tone={cfg.enabled ? 'success' : 'neutral'}>
-                      {cfg.enabled
-                        ? isArabic
-                          ? 'مفعّل'
-                          : 'ENABLED'
-                        : isArabic
-                          ? 'معطّل'
-                          : 'DISABLED'}
-                    </Badge>
+                  <div className="space-y-2 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                      <span className="font-bold text-xs text-ink-primary truncate">
+                        {cfg.provider}
+                      </span>
+                      <Badge tone={cfg.enabled ? 'success' : 'neutral'} className="shrink-0">
+                        {cfg.enabled
+                          ? isArabic
+                            ? 'مفعّل'
+                            : 'ENABLED'
+                          : isArabic
+                            ? 'معطّل'
+                            : 'DISABLED'}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-ink-secondary font-mono tabular-nums break-words">
+                      {cfg.lastErrorMessage
+                        ? `${isArabic ? 'آخر خطأ:' : 'Last error:'} ${cfg.lastErrorMessage}`
+                        : cfg.lastSuccessAt
+                          ? `${isArabic ? 'آخر نجاح:' : 'Last OK:'} ${new Date(cfg.lastSuccessAt).toLocaleTimeString()}`
+                          : isArabic
+                            ? 'جاهز للإرسال'
+                            : 'Ready for dispatch'}
+                    </p>
                   </div>
-                  <p className="text-xs text-ink-secondary font-mono tabular-nums">
-                    {cfg.lastErrorMessage
-                      ? `${isArabic ? 'آخر خطأ:' : 'Last error:'} ${cfg.lastErrorMessage}`
-                      : cfg.lastSuccessAt
-                        ? `${isArabic ? 'آخر نجاح:' : 'Last OK:'} ${new Date(cfg.lastSuccessAt).toLocaleTimeString()}`
-                        : isArabic
-                          ? 'جاهز للإرسال'
-                          : 'Ready for dispatch'}
-                  </p>
-                  <div className="flex items-center gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
                     <Button
                       variant="outline"
                       size="sm"
+                      className="flex-1 min-w-[84px]"
                       onClick={() => void onToggleProvider(cfg.provider, !cfg.enabled)}
                     >
                       {cfg.enabled
@@ -164,6 +169,7 @@ export const PayrollToolsSection: React.FC<PayrollToolsSectionProps> = ({
                     <Button
                       variant="navy"
                       size="sm"
+                      className="flex-1 min-w-[124px]"
                       onClick={() => void onTestProvider(cfg.provider)}
                     >
                       {isArabic ? 'اختبار الاتصال' : 'Test Connection'}

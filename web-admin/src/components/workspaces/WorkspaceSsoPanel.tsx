@@ -1,4 +1,4 @@
-import React, { useId } from 'react';
+import React, { useId, useState } from 'react';
 import { CheckCircle2, ListChecks, ShieldCheck } from 'lucide-react';
 import { WorkspaceMemberRole, WorkspaceSsoConfigResponse } from '../../api/workspacesApi';
 import { Badge } from '../ui/Badge';
@@ -149,90 +149,152 @@ export const WorkspaceSsoPanel: React.FC<WorkspaceSsoPanelProps> = ({
   ];
   const setupDoneCount = setupSteps.filter((step) => step.done).length;
   const firstIncompleteStep = setupSteps.findIndex((step) => !step.done);
+  const [ssoStep, setSsoStep] = useState<'guide' | 'credentials' | 'mapping'>('guide');
 
   return (
-    <Card padding="md">
-      {/* Guided setup checklist — presentation only. Completion is derived
-          from the loaded/typed SSO values; it renders no form controls and
-          sits outside the <form>, so the form and its save behaviour are
-          completely unchanged. */}
-      <div className="mb-4 border-b border-line pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 text-xs font-bold text-ink-primary">
-            <ListChecks
-              size={14}
-              className="text-brand-600 dark:text-brand-400"
-              aria-hidden="true"
-            />
-            <span>{isArabic ? 'دليل إعداد الدخول الموحد' : 'SSO setup guide'}</span>
-          </h3>
-          <Badge tone={setupDoneCount === setupSteps.length ? 'success' : 'info'}>
-            {isArabic
-              ? 'اكتمل ' + setupDoneCount + ' من ' + setupSteps.length
-              : setupDoneCount + ' of ' + setupSteps.length + ' complete'}
-          </Badge>
-        </div>
-        <ol className="mt-3 space-y-2.5">
-          {setupSteps.map((step, idx) => (
-            <li key={step.titleEn} className="flex items-start gap-2.5">
-              {step.done ? (
-                <CheckCircle2
-                  size={16}
-                  className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
-                  aria-hidden="true"
-                />
-              ) : (
-                <span
-                  className={cn(
-                    'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold',
-                    idx === firstIncompleteStep
-                      ? 'bg-brand-600 text-white dark:bg-brand-500'
-                      : 'border border-line bg-surface-subtle text-ink-muted',
-                  )}
-                  aria-hidden="true"
-                >
-                  {idx + 1}
-                </span>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-ink-primary">
-                  {idx + 1}. {isArabic ? step.titleAr : step.titleEn}
-                  {step.done && (
-                    <span className="ms-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
-                      {isArabic ? 'تم' : 'Done'}
-                    </span>
-                  )}
-                </p>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
-                  {isArabic ? step.guideAr : step.guideEn}
-                </p>
-              </div>
-            </li>
-          ))}
-        </ol>
+    <div className="space-y-4">
+      <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-surface-subtle border border-line">
+        {(
+          [
+            {
+              id: 'guide',
+              en: `1. Setup Guide (${setupDoneCount}/${setupSteps.length})`,
+              ar: `1. دليل الإعداد (${setupDoneCount}/${setupSteps.length})`,
+            },
+            {
+              id: 'credentials',
+              en: '2. Provider & Credentials',
+              ar: '2. المزود وبيانات التطبيق',
+            },
+            {
+              id: 'mapping',
+              en: `3. Policies & Group Mapping (${groupRows.length})`,
+              ar: `3. السياسات وربط المجموعات (${groupRows.length})`,
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSsoStep(tab.id)}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer',
+              ssoStep === tab.id
+                ? 'bg-brand-900 dark:bg-brand-600 text-white shadow-sm'
+                : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-card',
+            )}
+          >
+            {isArabic ? tab.ar : tab.en}
+          </button>
+        ))}
       </div>
-      {/* Positional element order inside <form> is pinned by uiStateGuards.test.ts:
-          selects[0..2] = Provider, Status, Default Role
-          textInputs[0..2] = Domain, Tenant ID, Client ID (followed by Group ID/Name)
-          password[0] = Client Secret; checkboxes[0..2] = Enforced, Auto-provision, Allow HR mapping */}
-      <form onSubmit={(e) => void onSaveSso(e)} className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-          <h2 className="text-sm sm:text-base font-semibold text-ink-primary flex items-center gap-2">
-            <ShieldCheck
-              size={16}
-              className="text-brand-600 dark:text-brand-400"
-              aria-hidden="true"
-            />
-            <span>{isArabic ? 'إعدادات الدخول الموحد (SSO)' : 'Workspace SSO Configuration'}</span>
-          </h2>
-          {ssoConfig?.connection.clientSecretMasked && (
-            <Badge tone="info" className="font-mono">
-              Secret: {ssoConfig.connection.clientSecretMasked}
+
+      <Card padding="md">
+        {/* Step 1: Guided setup checklist — presentation only. */}
+        <div className={cn(ssoStep !== 'guide' && 'hidden')}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="flex items-center gap-2 text-xs font-bold text-ink-primary">
+              <ListChecks
+                size={14}
+                className="text-brand-600 dark:text-brand-400"
+                aria-hidden="true"
+              />
+              <span>{isArabic ? 'دليل إعداد الدخول الموحد' : 'SSO setup guide'}</span>
+            </h3>
+            <Badge tone={setupDoneCount === setupSteps.length ? 'success' : 'info'}>
+              {isArabic
+                ? 'اكتمل ' + setupDoneCount + ' من ' + setupSteps.length
+                : setupDoneCount + ' of ' + setupSteps.length + ' complete'}
             </Badge>
-          )}
+          </div>
+          <ol className="mt-3 space-y-2.5">
+            {setupSteps.map((step, idx) => (
+              <li key={step.titleEn} className="flex items-start gap-2.5">
+                {step.done ? (
+                  <CheckCircle2
+                    size={16}
+                    className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <span
+                    className={cn(
+                      'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[9px] font-bold',
+                      idx === firstIncompleteStep
+                        ? 'bg-brand-600 text-white dark:bg-brand-500'
+                        : 'border border-line bg-surface-subtle text-ink-muted',
+                    )}
+                    aria-hidden="true"
+                  >
+                    {idx + 1}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-ink-primary">
+                    {idx + 1}. {isArabic ? step.titleAr : step.titleEn}
+                    {step.done && (
+                      <span className="ms-2 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                        {isArabic ? 'تم' : 'Done'}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
+                    {isArabic ? step.guideAr : step.guideEn}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-4 flex justify-end border-t border-line pt-3">
+            <Button
+              type="button"
+              variant="navy"
+              size="sm"
+              onClick={() => setSsoStep('credentials')}
+            >
+              {isArabic ? 'التالي: المزود وبيانات التطبيق' : 'Next: Provider & Credentials'}
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        {/* Positional element order inside <form> is pinned by uiStateGuards.test.ts:
+            selects[0..2] = Provider, Status, Default Role
+            textInputs[0..2] = Domain, Tenant ID, Client ID (followed by Group ID/Name)
+            password[0] = Client Secret; checkboxes[0..2] = Enforced, Auto-provision, Allow HR mapping */}
+        <form
+          onSubmit={(e) => void onSaveSso(e)}
+          className={cn('space-y-4', ssoStep === 'guide' && 'hidden')}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
+            <h2 className="text-sm sm:text-base font-semibold text-ink-primary flex items-center gap-2">
+              <ShieldCheck
+                size={16}
+                className="text-brand-600 dark:text-brand-400"
+                aria-hidden="true"
+              />
+              <span>
+                {ssoStep === 'mapping'
+                  ? isArabic
+                    ? 'السياسات وربط مجموعات المزود بالأدوار'
+                    : 'SSO Policies & Group Mappings'
+                  : isArabic
+                    ? 'إعدادات الدخول الموحد (SSO)'
+                    : 'Workspace SSO Configuration'}
+              </span>
+            </h2>
+            {ssoConfig?.connection.clientSecretMasked && (
+              <Badge tone="info" className="font-mono">
+                Secret: {ssoConfig.connection.clientSecretMasked}
+              </Badge>
+            )}
+          </div>
+
+          <div
+            className={cn(
+              'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5',
+              ssoStep !== 'credentials' && 'hidden',
+            )}
+          >
           <FormField label="Provider" htmlFor={providerId}>
             <select
               id={providerId}
@@ -312,7 +374,12 @@ export const WorkspaceSsoPanel: React.FC<WorkspaceSsoPanelProps> = ({
           </FormField>
         </div>
 
-        <div className="flex flex-wrap items-center gap-4 text-xs pt-1">
+        <div
+          className={cn(
+            'flex flex-wrap items-center gap-4 text-xs pt-1',
+            ssoStep !== 'mapping' && 'hidden',
+          )}
+        >
           <label className="inline-flex items-center gap-2 font-semibold text-ink-primary cursor-pointer">
             <input
               type="checkbox"
@@ -361,7 +428,12 @@ export const WorkspaceSsoPanel: React.FC<WorkspaceSsoPanelProps> = ({
         </div>
 
         {/* Group Mappings */}
-        <div className="pt-3 border-t border-line space-y-2.5">
+        <div
+          className={cn(
+            'pt-3 border-t border-line space-y-2.5',
+            ssoStep !== 'mapping' && 'hidden',
+          )}
+        >
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-ink-primary">
               {isArabic ? 'ربط مجموعات المزود بالأدوار' : 'Provider Group → Role Mappings'}
@@ -444,12 +516,34 @@ export const WorkspaceSsoPanel: React.FC<WorkspaceSsoPanelProps> = ({
           ))}
         </div>
 
-        {isOwner && (
-          <Button type="submit" variant="primary" size="md" disabled={busy} className="w-full">
-            {isArabic ? 'حفظ إعدادات SSO' : 'Save SSO & Mappings'}
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+          {ssoStep === 'credentials' ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSsoStep('mapping')}
+            >
+              {isArabic ? 'التالي: السياسات وربط المجموعات' : 'Next: Policies & Group Mapping'}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setSsoStep('credentials')}
+            >
+              {isArabic ? 'السابق: المزود وبيانات التطبيق' : 'Back: Provider & Credentials'}
+            </Button>
+          )}
+          {isOwner && (
+            <Button type="submit" variant="primary" size="md" disabled={busy}>
+              {isArabic ? 'حفظ إعدادات SSO' : 'Save SSO & Mappings'}
+            </Button>
+          )}
+        </div>
       </form>
     </Card>
+    </div>
   );
 };

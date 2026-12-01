@@ -3,7 +3,7 @@
 - **Approver**: Talha
 - **Date/time**: 2026-12-01 — **Decision: APPROVED**
 - **Phase**: H — production readiness & launch prep: security & headers review, production `CORS_ORIGINS` hardening (`render.yaml`), dependency audits & non-breaking fixes across mobile/backend/web-admin, Phase B attestation test flake fix, Neon point-in-time restore drill + 5-migration dry-run (18/18), local production-mode verification of `E-07`/`E-08`/`E-11`, and production support/incident runbook
-- **Commit**: caaa01be3566e509c0b51ac749e38f64ae823437
+- **Commit**: 99c725477289d58c56c25809e7fff9a077fb987b
 - **Build**: Local `development` branch, local Postgres (`shiftly` / `macqhr_test`) + temporary Neon restore drill branch (deleted after verification)
 - **Environment**: local + Neon drill branch (production untouched)
 - **Device**: —
