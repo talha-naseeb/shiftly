@@ -43,6 +43,7 @@ import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { ClockInScreen } from './src/screens/ClockInScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { PerformanceScreen } from './src/screens/PerformanceScreen';
 import { RequestTimeOffModal } from './src/screens/RequestTimeOffModal';
 import { SubModalType, SubModuleModal } from './src/screens/SubModuleModal';
 import { AuthSession } from './src/services/authService';
@@ -139,7 +140,7 @@ function MacqHRApp() {
     'dashboard'
   );
   const [activeScreen, setActiveScreen] = useState<
-    'main' | 'approvals' | 'attendance'
+    'main' | 'approvals' | 'attendance' | 'performance'
   >('main');
   const [requestTimeOffVisible, setRequestTimeOffVisible] = useState(false);
   const [activeSubModal, setActiveSubModal] = useState<SubModalType>(null);
@@ -688,6 +689,8 @@ function MacqHRApp() {
       setActiveScreen('approvals');
     } else if (moduleId === 'attendance') {
       setActiveScreen('attendance');
+    } else if (moduleId === 'performance') {
+      setActiveScreen('performance');
     } else {
       setActiveSubModal(moduleId);
     }
@@ -1112,6 +1115,14 @@ function MacqHRApp() {
                 lang={lang}
                 myAttendance={myAttendance}
                  subordinatesAttendance={subordinatesAttendance}
+                onBack={() => setActiveScreen('main')}
+              />
+            ) : activeScreen === 'performance' ? (
+              <PerformanceScreen
+                colors={colors}
+                lang={lang}
+                token={authSession?.token}
+                currentUserId={authSession?.profile?.id}
                 onBack={() => setActiveScreen('main')}
               />
             ) : activeBottomTab === 'clock' ? (

@@ -1021,3 +1021,142 @@ export async function acceptWorkspaceInviteInBackend(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Phase G — Performance Management (goals, cycles, my evaluation, 360 asks)
+// ---------------------------------------------------------------------------
+
+export type PerformanceCycleStatus =
+  | 'DRAFT'
+  | 'SELF_REVIEW'
+  | 'MANAGER_REVIEW'
+  | 'CALIBRATION'
+  | 'RELEASED'
+  | 'CLOSED';
+
+export interface PerformanceCycleSummary {
+  id: string;
+  name: string;
+  periodStart: string;
+  periodEnd: string;
+  status: PerformanceCycleStatus;
+  participantCount?: number;
+}
+
+export interface MyPerformanceEvaluation {
+  id: string;
+  cycleId: string;
+  userId: string;
+  selfRating: number | null;
+  selfComments: string | null;
+  selfSubmittedAt: string | null;
+  // Present only once the cycle is RELEASED (the backend omits them before).
+  managerRating?: number | null;
+  managerComments?: string | null;
+  finalRating?: number | null;
+  finalComments?: string | null;
+  resultsReleased: boolean;
+}
+
+export interface PerformanceGoalItem {
+  id: string;
+  level: 'COMPANY' | 'TEAM' | 'INDIVIDUAL';
+  title: string;
+  description: string | null;
+  target: string | null;
+  targetValue: number | null;
+  currentValue: number | null;
+  unit: string | null;
+  weight: number;
+  period: string;
+  status: 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
+  ownerUserId?: string | null;
+  department: string | null;
+}
+
+export interface MyFeedbackRequest {
+  id: string;
+  cycleId: string;
+  status: 'REQUESTED' | 'SUBMITTED';
+  rating: number | null;
+  comments: string | null;
+  subject?: { id: string; fullName: string } | null;
+  cycle?: { id: string; name: string; status: PerformanceCycleStatus } | null;
+}
+
+export async function fetchPerformanceCyclesFromBackend(token: string) {
+  return request<PerformanceCycleSummary[]>('/performance/cycles', { method: 'GET' }, token);
+}
+
+export async function fetchMyEvaluationsFromBackend(token: string, cycleId: string) {
+  return request<MyPerformanceEvaluation[]>(
+    `/performance/cycles/${cycleId}/evaluations`,
+    { method: 'GET' },
+    token,
+  );
+}
+
+export async function submitSelfEvaluationToBackend(
+  token: string,
+  cycleId: string,
+  payload: { rating: number; comments?: string },
+) {
+  return request<MyPerformanceEvaluation>(
+    `/performance/cycles/${cycleId}/evaluations/self`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export async function fetchPerformanceGoalsFromBackend(token: string) {
+  return request<PerformanceGoalItem[]>('/performance/goals', { method: 'GET' }, token);
+}
+
+export async function createPerformanceGoalInBackend(
+  token: string,
+  payload: {
+    level: 'COMPANY' | 'TEAM' | 'INDIVIDUAL';
+    title: string;
+    period: string;
+    ownerUserId?: string;
+    targetValue?: number;
+  },
+) {
+  return request<PerformanceGoalItem>(
+    '/performance/goals',
+    { method: 'POST', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export async function updatePerformanceGoalProgressInBackend(
+  token: string,
+  goalId: string,
+  payload: { currentValue?: number; status?: 'ACTIVE' | 'COMPLETED' | 'CANCELLED' },
+) {
+  return request<PerformanceGoalItem>(
+    `/performance/goals/${goalId}`,
+    { method: 'PATCH', body: JSON.stringify(payload) },
+    token,
+  );
+}
+
+export async function fetchMyFeedbackRequestsFromBackend(token: string) {
+  return request<MyFeedbackRequest[]>(
+    '/performance/feedback/my-requests',
+    { method: 'GET' },
+    token,
+  );
+}
+
+export async function submitFeedbackToBackend(
+  token: string,
+  feedbackId: string,
+  payload: { rating: number; comments?: string },
+) {
+  return request<MyFeedbackRequest>(
+    `/performance/feedback/${feedbackId}/submit`,
+    { method: 'PUT', body: JSON.stringify(payload) },
+    token,
+  );
+}
+

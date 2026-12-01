@@ -78,6 +78,7 @@ export const INITIAL_ACTIONS: ActionItem[] = [
   { id: 'schedule', label: 'Schedule', icon: 'calendar', tint: MACQUIRES_PALETTE.orangePantone },
   { id: 'tasks', label: 'Tasks', icon: 'check-square', badgeCount: 3, tint: MACQUIRES_PALETTE.indigoDye },
   { id: 'directory', label: 'Directory', icon: 'globe', tint: MACQUIRES_PALETTE.bdazzledBlue },
+  { id: 'performance', label: 'Performance', icon: 'target', tint: MACQUIRES_PALETTE.indigoDye },
 ];
 
 export const INITIAL_WHOS_OFF: WhosOffEntry[] = [

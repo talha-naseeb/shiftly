@@ -18,6 +18,7 @@ import { ClaimsModule } from './modules/claims/claims.module';
 import { DocumentsModule } from './modules/documents/documents.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 import { CopilotModule } from './modules/copilot/copilot.module';
+import { PerformanceModule } from './modules/performance/performance.module';
 import { QueueModule } from './modules/queue/queue.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PasswordChangeGuard } from './common/guards/password-change.guard';
@@ -60,6 +61,7 @@ import { createThrottlerStorage } from './common/throttler/redis-throttler.stora
     DocumentsModule,
     WorkspacesModule,
     CopilotModule,
+    PerformanceModule,
   ],
   controllers: [AppController],
   providers: [

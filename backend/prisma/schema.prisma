@@ -237,6 +237,15 @@ model User {
   shiftAssignments    ShiftAssignment[]      @relation("UserShiftAssignments")
   onboardingTasks     OnboardingTask[]       @relation("UserOnboardingTasks")
   completedTasks      OnboardingTask[]       @relation("TaskCompletedBy")
+  createdPerformanceCycles     PerformanceCycle[]      @relation("PerformanceCycleCreator")
+  performanceGoalsOwned        PerformanceGoal[]       @relation("PerformanceGoalOwner")
+  createdPerformanceGoals      PerformanceGoal[]       @relation("PerformanceGoalCreator")
+  performanceEvaluations       PerformanceEvaluation[] @relation("PerformanceEvaluationSubject")
+  managedPerformanceEvals      PerformanceEvaluation[] @relation("PerformanceEvaluationManager")
+  calibratedPerformanceEvals   PerformanceEvaluation[] @relation("PerformanceEvaluationCalibrator")
+  performanceFeedbackAbout     PerformanceFeedback[]   @relation("PerformanceFeedbackSubject")
+  performanceFeedbackGiven     PerformanceFeedback[]   @relation("PerformanceFeedbackReviewer")
+  requestedPerformanceFeedback PerformanceFeedback[]   @relation("PerformanceFeedbackRequester")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -270,6 +279,7 @@ model Branch {
 
   users      User[]
   attendance AttendanceRecord[]
+  performanceGoals PerformanceGoal[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -701,6 +711,12 @@ enum NotificationType {
   LEAVE_CANCELLED
   ATTENDANCE_ALERT
   SYSTEM
+  // Phase G: performance cycle stage-change notifications (persisted in-app
+  // and dispatched as PUSH outbox events by NotificationsService).
+  PERFORMANCE_CYCLE_OPENED
+  PERFORMANCE_MANAGER_REVIEW_DUE
+  PERFORMANCE_RESULTS_RELEASED
+  PERFORMANCE_FEEDBACK_REQUESTED
 }
 
 enum DevicePlatform {
@@ -1198,6 +1214,10 @@ model Workspace {
   shifts              Shift[]
   shiftAssignments    ShiftAssignment[]
   onboardingTasks     OnboardingTask[]
+  performanceCycles       PerformanceCycle[]
+  performanceGoals        PerformanceGoal[]
+  performanceEvaluations  PerformanceEvaluation[]
+  performanceFeedback     PerformanceFeedback[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -1380,6 +1400,162 @@ model OnboardingTask {
 
   @@index([userId, flow, status])
   @@index([workspaceId, status])
+}
+
+// ---------------------------------------------------------------------------
+// Phase G: Performance Management (PRD-next-phases.md §Phase G)
+// Goals/OKRs (company -> team -> individual), review cycles with a staged
+// state machine, self + manager evaluations, 360 feedback and HR calibration.
+// Visibility is enforced in PerformanceService: an employee only ever sees
+// their own rows, and manager/final fields are only shaped into a response
+// once the cycle is RELEASED.
+// ---------------------------------------------------------------------------
+
+enum PerformanceCycleStatus {
+  DRAFT
+  SELF_REVIEW
+  MANAGER_REVIEW
+  CALIBRATION
+  RELEASED
+  CLOSED
+}
+
+enum PerformanceGoalLevel {
+  COMPANY
+  TEAM
+  INDIVIDUAL
+}
+
+enum PerformanceGoalStatus {
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum PerformanceFeedbackStatus {
+  REQUESTED
+  SUBMITTED
+}
+
+model PerformanceCycle {
+  id          String                 @id @default(uuid())
+  workspaceId String
+  workspace   Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  name        String
+  periodStart DateTime
+  periodEnd   DateTime
+  status      PerformanceCycleStatus @default(DRAFT)
+  createdById String
+  createdBy   User                   @relation("PerformanceCycleCreator", fields: [createdById], references: [id])
+  releasedAt  DateTime?
+  closedAt    DateTime?
+
+  goals       PerformanceGoal[]
+  evaluations PerformanceEvaluation[]
+  feedback    PerformanceFeedback[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, status])
+}
+
+model PerformanceGoal {
+  id           String                @id @default(uuid())
+  workspaceId  String
+  workspace    Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId      String?
+  cycle        PerformanceCycle?     @relation(fields: [cycleId], references: [id], onDelete: SetNull)
+  level        PerformanceGoalLevel
+  title        String
+  description  String?
+  target       String?
+  targetValue  Float?
+  currentValue Float?
+  unit         String?
+  weight       Int                   @default(100)
+  period       String
+  status       PerformanceGoalStatus @default(ACTIVE)
+
+  ownerUserId String?
+  owner       User?   @relation("PerformanceGoalOwner", fields: [ownerUserId], references: [id], onDelete: Cascade)
+  branchId    String?
+  branch      Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  department  String?
+
+  parentId String?
+  parent   PerformanceGoal?  @relation("PerformanceGoalHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children PerformanceGoal[] @relation("PerformanceGoalHierarchy")
+
+  createdById String
+  createdBy   User @relation("PerformanceGoalCreator", fields: [createdById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([workspaceId, level])
+  @@index([workspaceId, ownerUserId])
+  @@index([workspaceId, cycleId])
+  @@index([parentId])
+}
+
+model PerformanceEvaluation {
+  id          String           @id @default(uuid())
+  workspaceId String
+  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId     String
+  cycle       PerformanceCycle @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User             @relation("PerformanceEvaluationSubject", fields: [userId], references: [id], onDelete: Cascade)
+
+  selfRating      Int?
+  selfComments    String?
+  selfSubmittedAt DateTime?
+
+  managerId          String?
+  manager            User?     @relation("PerformanceEvaluationManager", fields: [managerId], references: [id], onDelete: SetNull)
+  managerRating      Int?
+  managerComments    String?
+  managerSubmittedAt DateTime?
+
+  finalRating    Int?
+  finalComments  String?
+  calibratedById String?
+  calibratedBy   User?     @relation("PerformanceEvaluationCalibrator", fields: [calibratedById], references: [id], onDelete: SetNull)
+  calibratedAt   DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cycleId, userId])
+  @@index([workspaceId, cycleId])
+  @@index([workspaceId, userId])
+}
+
+model PerformanceFeedback {
+  id             String                    @id @default(uuid())
+  workspaceId    String
+  workspace      Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  cycleId        String
+  cycle          PerformanceCycle          @relation(fields: [cycleId], references: [id], onDelete: Cascade)
+  subjectUserId  String
+  subject        User                      @relation("PerformanceFeedbackSubject", fields: [subjectUserId], references: [id], onDelete: Cascade)
+  reviewerUserId String
+  reviewer       User                      @relation("PerformanceFeedbackReviewer", fields: [reviewerUserId], references: [id], onDelete: Cascade)
+  requestedById  String
+  requestedBy    User                      @relation("PerformanceFeedbackRequester", fields: [requestedById], references: [id])
+  status         PerformanceFeedbackStatus @default(REQUESTED)
+  rating         Int?
+  comments       String?
+  submittedAt    DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([cycleId, subjectUserId, reviewerUserId])
+  @@index([workspaceId, cycleId])
+  @@index([workspaceId, reviewerUserId])
+  @@index([workspaceId, subjectUserId])
 }
 
 

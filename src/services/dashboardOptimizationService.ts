@@ -15,6 +15,7 @@ export type PermissionClaim =
   | 'schedule:self'
   | 'tasks:self'
   | 'payroll:self'
+  | 'performance:self'
   | 'directory:view'
   | 'approvals:manage'
   | 'team_calendar:view'
@@ -64,6 +65,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
       'schedule:self',
       'tasks:self',
       'payroll:self',
+      'performance:self',
       'celebrations:view',
       'events:view',
     ],
@@ -81,6 +83,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
       'schedule:self',
       'tasks:self',
       'payroll:self',
+      'performance:self',
       'directory:view',
       'approvals:manage',
       'team_calendar:view',
@@ -101,6 +104,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
       'schedule:self',
       'tasks:self',
       'payroll:self',
+      'performance:self',
       'directory:view',
       'approvals:manage',
       'team_calendar:view',
@@ -122,6 +126,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
       'schedule:self',
       'tasks:self',
       'payroll:self',
+      'performance:self',
       'directory:view',
       'approvals:manage',
       'team_calendar:view',
@@ -143,6 +148,7 @@ export const ROLE_REGISTRY: Record<UserRole, RoleMetadata> = {
       'schedule:self',
       'tasks:self',
       'payroll:self',
+      'performance:self',
       'directory:view',
       'approvals:manage',
       'team_calendar:view',
@@ -195,6 +201,7 @@ const MODULE_PERMISSION_MAP: Record<ActionModuleId, PermissionClaim> = {
   tasks: 'tasks:self',
   approvals: 'approvals:manage',
   directory: 'directory:view',
+  performance: 'performance:self',
 };
 
 /**
