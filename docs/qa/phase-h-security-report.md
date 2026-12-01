@@ -60,14 +60,20 @@ Complete these in the **Render**, **Neon**, and **Vercel** dashboards (never com
   - Confirm `DATABASE_URL` and `DATABASE_URL_UNPOOLED` are populated in `shiftly-backend`.
   - Inspect the 11 Nov deploy failure logs to confirm the failure stage (build vs. migrate vs. healthcheck).
   - Verify `CORS_ORIGINS` matches `https://shiftly-admin-center.vercel.app` (and any custom domain you attach).
-- [ ] **Neon Backup / Restore Drill**:
-  - Create a named point-in-time branch/snapshot of `production` in Neon (e.g., `drill-restore-2026-12-01`).
-  - Point a temporary local check at the branch and verify row counts (`Workspace`, `User`, `PayrollRun`) and `npx prisma migrate status`.
-  - Delete the temporary drill branch once verified.
+- [x] **Neon Backup / Restore Drill (Completed 2026-12-01)**:
+  - Project: `shiftly-db` (`purple-dawn-06957669`, `aws-eu-central-1`, PostgreSQL 18).
+  - Branched `drill-restore-2026-12-01` (`br-raspy-sea-b9pkeyvv`) from `production` (`br-twilight-leaf-b9wbasr0`) at LSN `0/6A7DED8` — ready in ~7s.
+  - Verified `_prisma_migrations`: **13 applied migrations** (through `20261128140000_phase_a_tenant_isolation`, 0 rolled-back/failed). **5 migrations** (Phases B, C, D outbox, G performance) are pending for the next `prisma migrate deploy`.
+  - Verified core table counts on restored branch: `Workspace=1`, `User=1`, `Branch=0`, `PayrollRun=0`, `LeaveRequest=0`, `AttendanceRecord=0`.
+  - **Migration dry-run (PASS)**: Ran `npx prisma migrate deploy` + `npx prisma migrate status` against `drill-restore-2026-12-01` (PostgreSQL 18). All 5 pending migrations (`20261129120000_phase_b_device_attestation`, `20261129154000_phase_c_outbox_queue`, `20261129162000_phase_c_email_push_providers`, `20261130120000_outbox_workspace_scope`, `20261201120000_phase_g_performance`) applied cleanly — `18 migrations found`, `Database schema is up to date!`.
+  - **Hardening note**: `production` branch currently has `protected: false` and 6h history retention (`21600s`) — enable **Protected Branch** in Neon Console before onboarding clients.
+  - **Cleanup**: Deleted temporary branch `drill-restore-2026-12-01` (`br-raspy-sea-b9pkeyvv`); `production` untouched.
 - [ ] **Production Migration Check**:
   - Confirm `startCommand` in `render.yaml` runs `npx prisma migrate deploy && npm run start:prod` (never `migrate dev`, never reset).
-- [ ] **Deferred Manual Checks**:
-  - `E-07`: `GET /api/health`, `/api/health/live`, `/api/health/ready` on production.
-  - `E-08`: Confirm `/api/docs` returns 404 (when disabled) or 401 Basic Auth (if opted in).
-  - `E-11`: Confirm `LOG_FORMAT=json` emits structured JSON logs when enabled.
-  - `GG-08` / `GG-09`: Performance review cycle flow + peer visibility check.
+- [x] **Deferred Manual Checks Verified Locally (2026-12-01, `NODE_ENV=production` on `backend/dist/src/main.js`)**:
+  - `E-07` (**PASS**): `GET /api/health` → `200` (`database: "up"`), `GET /api/health/live` → `200` (`status: "ok"`), `GET /api/health/ready` → `200` (`status: "ready"`, `database: "up"`).
+  - `E-08` (**PASS**): `SWAGGER_ENABLED=true` without credentials → `/api/docs` returned `404` (fails closed). With `SWAGGER_USERNAME`/`SWAGGER_PASSWORD` → `/api/docs` returned `401` (`WWW-Authenticate: Basic realm="Shiftly API Docs"`) unauthenticated, and `/api/docs-json` returned `200` with valid Basic auth.
+  - `E-11` (**PASS**): `LOG_FORMAT=json` emitted parseable single-line JSON request logs (`{"context":"HTTP","requestId":"...","method":"GET","path":"/api/health/live","statusCode":200,...}`).
+- [ ] **Remaining Manual Checks**:
+  - `GG-08` / `GG-09`: Performance review cycle click-through + peer visibility check (web-admin + mobile).
+  - Production smoke suite (see `docs/ops/PRODUCTION-RUNBOOK.md` §5) after deploying to Render/Vercel.
