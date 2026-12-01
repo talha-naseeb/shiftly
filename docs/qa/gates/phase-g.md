@@ -3,7 +3,7 @@
 - **Approver**: Talha
 - **Date/time**: drafted on 2026-12-01; approved by Talha in chat on 2026-12-01 — **Decision: APPROVED**
 - **Phase**: G — performance management: goals/OKRs (company → team → individual), review cycles with a staged state machine, self + manager evaluations, 360 feedback, HR calibration, release-gated employee visibility, web-admin Performance view, mobile employee Performance screen (plus demo seed and QA/journey/setup-wizard/password-flow/e2e fixes)
-- **Commit**: d1fafff358a0713edde93aac756ec77ebe613b2e
+- **Commit**: 190c6f50cb7d12aa98ab3e1da6563724dc549b4c
 - **Build**: Local `development` branch, local Postgres only (`localhost:5432`, db `shiftly` / `macqhr_test`)
 - **Environment**: local
 - **Device**: —
