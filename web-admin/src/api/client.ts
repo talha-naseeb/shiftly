@@ -8,6 +8,7 @@ import type {
 import {
   clearAdminSession,
   getStoredAdminSession,
+  PASSWORD_CHANGE_REQUIRED_EVENT,
   SESSION_EXPIRED_EVENT,
   storeAdminSession,
   type UserSession,
@@ -37,13 +38,13 @@ apiClient.interceptors.response.use(
     const isAuthEndpoint =
       url.includes('/auth/admin/login') ||
       url.includes('/auth/register') ||
-      url.includes('/auth/discover');
+      url.includes('/auth/discover') ||
+      url.includes('/auth/change-password');
     const data = error.response?.data as { code?: string } | undefined;
-    if (
-      !isAuthEndpoint &&
-      (error.response?.status === 401 ||
-        (error.response?.status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED'))
-    ) {
+    const status = error.response?.status;
+    const isPasswordChangeRequired =
+      status === 403 && data?.code === 'PASSWORD_CHANGE_REQUIRED';
+    if (!isAuthEndpoint && (status === 401 || isPasswordChangeRequired)) {
       const headers = error.config?.headers as
         | { get?: (name: string) => unknown; Authorization?: unknown; authorization?: unknown }
         | undefined;
@@ -54,6 +55,13 @@ apiClient.interceptors.response.use(
       const reqAuth = typeof rawAuth === 'string' ? rawAuth : undefined;
       const currentToken = getStoredAdminSession()?.token;
       if (currentToken && reqAuth && reqAuth !== `Bearer ${currentToken}`) {
+        return Promise.reject(error);
+      }
+      if (isPasswordChangeRequired) {
+        // The session is still valid — the account must set a new password
+        // before anything else. Route to the change-password screen; this
+        // is NOT an expired session, so never clear the stored session.
+        window.dispatchEvent(new CustomEvent(PASSWORD_CHANGE_REQUIRED_EVENT));
         return Promise.reject(error);
       }
       clearAdminSession();
@@ -173,6 +181,17 @@ function assertAdminUser(
   }
 }
 
+function buildSession(data: BackendLoginResponse): UserSession {
+  assertAdminUser(data.user);
+  return {
+    token: data.accessToken,
+    user: data.user,
+    workspace: data.workspace,
+    membership: data.membership,
+    entitlements: data.entitlements,
+  };
+}
+
 export async function loginAdmin(
   email: string,
   password: string,
@@ -182,17 +201,39 @@ export async function loginAdmin(
       '/auth/admin/login',
       { email, password },
     );
-    assertAdminUser(data.user);
-    const session: UserSession = {
-      token: data.accessToken,
-      user: data.user,
-      workspace: data.workspace,
-      membership: data.membership,
-      entitlements: data.entitlements,
-    };
+    const session = buildSession(data);
     storeAdminSession(session);
     return session;
   } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+/**
+ * Completes the forced first-sign-in password change. The endpoint is the
+ * one call a mustChangePassword session may make; on success the server
+ * revokes the old sessions and returns fresh tokens with
+ * mustChangePassword cleared — the returned session replaces the stored
+ * one exactly as a fresh login would.
+ */
+export async function changeAdminPassword(
+  currentPassword: string,
+  newPassword: string,
+): Promise<UserSession> {
+  try {
+    const { data } = await apiClient.post<BackendLoginResponse>(
+      '/auth/change-password',
+      { currentPassword, newPassword },
+    );
+    const session = buildSession(data);
+    storeAdminSession(session);
+    return session;
+  } catch (error) {
+    if (error instanceof AxiosError && error.response?.status === 401) {
+      throw new ApiError(
+        'Your current password is incorrect. Please try again.',
+      );
+    }
     throw new ApiError(getApiMessage(error));
   }
 }
@@ -240,6 +281,8 @@ interface RawAttendance {
   id: string;
   type: 'CHECK_IN' | 'CHECK_OUT';
   timestamp: string;
+  dateIso?: string | null;
+  workMode?: string | null;
   distanceToBranch: number | null;
   accuracyMeters: number;
   status: string;
@@ -351,6 +394,13 @@ function mapLeave(request: RawLeave): AdminLeaveItem {
   };
 }
 
+/** Local (not UTC) yyyy-mm-dd for a Date — matches the API's dateIso semantics. */
+export function toLocalIsoDate(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 function mapAttendance(record: RawAttendance): LivePunchLog {
   const status =
     record.status === 'VERIFIED'
@@ -365,6 +415,8 @@ function mapAttendance(record: RawAttendance): LivePunchLog {
     jobTitle: record.user.jobTitle,
     branchName: record.branch?.name || 'Unknown branch',
     type: record.type,
+    dateIso: record.dateIso ?? toLocalIsoDate(new Date(record.timestamp)),
+    workMode: record.workMode === 'REMOTE' ? 'REMOTE' : 'OFFICE',
     timestamp: new Date(record.timestamp).toLocaleString('en-SA', {
       dateStyle: 'medium',
       timeStyle: 'short',
@@ -426,6 +478,26 @@ export async function fetchAdminLeaves(): Promise<AdminLeaveItem[]> {
 export async function fetchAdminAttendance(): Promise<LivePunchLog[]> {
   try {
     const { data } = await apiClient.get<RawAttendance[]>('/attendance/all?limit=100');
+    return data.map(mapAttendance);
+  } catch (error) {
+    throw new ApiError(getApiMessage(error));
+  }
+}
+
+/**
+ * Punches for the last `days` calendar days (including today), via the same
+ * /attendance/all endpoint the dashboard stream uses — its ?from=&to= range
+ * filters on the records' dateIso. Powers the dashboard's weekly trend so
+ * every day on the chart is real data, never a projection.
+ */
+export async function fetchAdminAttendanceTrend(days = 7): Promise<LivePunchLog[]> {
+  try {
+    const to = new Date();
+    const from = new Date();
+    from.setDate(from.getDate() - (days - 1));
+    const { data } = await apiClient.get<RawAttendance[]>('/attendance/all', {
+      params: { limit: 1000, from: toLocalIsoDate(from), to: toLocalIsoDate(to) },
+    });
     return data.map(mapAttendance);
   } catch (error) {
     throw new ApiError(getApiMessage(error));

@@ -91,6 +91,7 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
   const [managerId, setManagerId] = useState(employee.managerId ?? NO_MANAGER);
   const [isRemoteAllowed, setIsRemoteAllowed] = useState(employee.isRemoteAllowed ?? false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
 
   const today = localToday();
@@ -158,12 +159,7 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
     }
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const errors = validate();
-    setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) return;
-
+  const applyChange = async () => {
     setPending(true);
     try {
       await applyEmploymentChange(employee.id, buildPayload());
@@ -184,6 +180,97 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
     }
   };
 
+  // Two-step flow: the first submit validates and shows a review summary;
+  // only the explicit Confirm on that summary applies the change.
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (confirming) {
+      await applyChange();
+      return;
+    }
+    const errors = validate();
+    setFieldErrors(errors);
+    if (Object.keys(errors).length > 0) return;
+    setConfirming(true);
+  };
+
+  const branchName = (id: string | null | undefined): string => {
+    if (!id) return isArabic ? 'بدون فرع' : 'Unassigned';
+    const branch = branches.find((b) => b.id === id);
+    return branch ? (isArabic ? branch.nameAr : branch.name) : id;
+  };
+  const managerName = (id: string | null | undefined): string => {
+    if (!id || id === NO_MANAGER) return isArabic ? 'بدون مدير' : 'No manager';
+    return managers.find((m) => m.id === id)?.name ?? id;
+  };
+  const summaryRows: Array<{ label: string; from: string; to: string }> = [];
+  if (type === 'TRANSFER') {
+    summaryRows.push({
+      label: isArabic ? 'الفرع' : 'Branch',
+      from: branchName(employee.branchId),
+      to: branchName(branchId),
+    });
+  }
+  if (type === 'PROMOTION') {
+    summaryRows.push({
+      label: isArabic ? 'المسمى الوظيفي' : 'Job title',
+      from: employee.jobTitle,
+      to: jobTitle.trim(),
+    });
+  }
+  if (type === 'SALARY') {
+    summaryRows.push(
+      {
+        label: isArabic ? 'الراتب الأساسي (ر.س)' : 'Basic salary (SAR)',
+        from: employee.basicSalarySar.toLocaleString(),
+        to: Number(basicSalarySar).toLocaleString(),
+      },
+      {
+        label: isArabic ? 'بدل السكن (ر.س)' : 'Housing allowance (SAR)',
+        from: employee.housingAllowanceSar.toLocaleString(),
+        to: Number(housingAllowanceSar).toLocaleString(),
+      },
+      {
+        label: isArabic ? 'بدل النقل (ر.س)' : 'Transport allowance (SAR)',
+        from: employee.transportAllowanceSar.toLocaleString(),
+        to: Number(transportAllowanceSar).toLocaleString(),
+      },
+    );
+  }
+  if (type === 'ROLE') {
+    summaryRows.push({
+      label: isArabic ? 'الصلاحية' : 'Role',
+      from: employee.role,
+      to: role,
+    });
+  }
+  if (type === 'MANAGER') {
+    summaryRows.push({
+      label: isArabic ? 'المدير المباشر' : 'Reporting manager',
+      from: managerName(employee.managerId),
+      to: managerName(managerId),
+    });
+  }
+  if (type === 'REMOTE_ELIGIBILITY') {
+    summaryRows.push({
+      label: isArabic ? 'العمل عن بُعد' : 'Remote work',
+      from: employee.isRemoteAllowed
+        ? isArabic
+          ? 'مسموح'
+          : 'Allowed'
+        : isArabic
+          ? 'غير مسموح'
+          : 'Not allowed',
+      to: isRemoteAllowed
+        ? isArabic
+          ? 'مسموح'
+          : 'Allowed'
+        : isArabic
+          ? 'غير مسموح'
+          : 'Not allowed',
+    });
+  }
+
   return (
     <DrawerShell
       open={true}
@@ -203,22 +290,78 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
       }
       footer={
         <div className="flex items-center justify-end gap-2">
-          <Button variant="outline" size="md" onClick={onClose} disabled={pending}>
-            {isArabic ? 'إلغاء' : 'Cancel'}
-          </Button>
+          {confirming ? (
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => setConfirming(false)}
+              disabled={pending}
+            >
+              {isArabic ? 'رجوع' : 'Back'}
+            </Button>
+          ) : (
+            <Button variant="outline" size="md" onClick={onClose} disabled={pending}>
+              {isArabic ? 'إلغاء' : 'Cancel'}
+            </Button>
+          )}
           <Button type="submit" form={formId} variant="primary" size="md" loading={pending}>
             {pending
               ? isArabic
                 ? 'جارٍ التطبيق…'
                 : 'Applying…'
-              : isArabic
-                ? 'تطبيق التغيير'
-                : 'Apply change'}
+              : confirming
+                ? isArabic
+                  ? 'تأكيد التغيير'
+                  : 'Confirm change'
+                : isArabic
+                  ? 'مراجعة التغيير'
+                  : 'Review change'}
           </Button>
         </div>
       }
     >
       <form id={formId} onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+        {confirming ? (
+          <div className="space-y-3">
+            <p className="text-xs text-ink-secondary">
+              {isArabic
+                ? 'راجع ملخص التغيير قبل التأكيد. لن يُطبَّق أي شيء حتى تضغط «تأكيد التغيير».'
+                : 'Review this change before confirming. Nothing is applied until you press Confirm change.'}
+            </p>
+            <dl className="divide-y divide-line rounded-xl border border-line">
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                <dt className="font-medium text-ink-secondary">
+                  {isArabic ? 'نوع التغيير' : 'Change type'}
+                </dt>
+                <dd className="font-semibold text-ink-primary">{typeLabel(type, isArabic)}</dd>
+              </div>
+              {summaryRows.map((row) => (
+                <div
+                  key={row.label}
+                  className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs"
+                >
+                  <dt className="font-medium text-ink-secondary">{row.label}</dt>
+                  <dd className="font-semibold text-ink-primary tabular-nums">
+                    {row.from} → {row.to}
+                  </dd>
+                </div>
+              ))}
+              <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs">
+                <dt className="font-medium text-ink-secondary">
+                  {isArabic ? 'تاريخ السريان' : 'Effective date'}
+                </dt>
+                <dd className="font-semibold text-ink-primary tabular-nums">{effectiveDate}</dd>
+              </div>
+              <div className="flex items-start justify-between gap-3 px-4 py-2.5 text-xs">
+                <dt className="font-medium text-ink-secondary">{isArabic ? 'السبب' : 'Reason'}</dt>
+                <dd className="max-w-[60%] text-end font-semibold text-ink-primary">
+                  {reason.trim()}
+                </dd>
+              </div>
+            </dl>
+          </div>
+        ) : (
+          <>
         <FormField label={isArabic ? 'نوع التغيير' : 'Change type'} htmlFor="change-type">
           <select
             id="change-type"
@@ -425,6 +568,8 @@ export const EmploymentChangeDrawer: React.FC<EmploymentChangeDrawerProps> = ({
             />
             <span>{isArabic ? 'السماح بالعمل عن بُعد' : 'Allow remote work'}</span>
           </label>
+        )}
+          </>
         )}
       </form>
     </DrawerShell>

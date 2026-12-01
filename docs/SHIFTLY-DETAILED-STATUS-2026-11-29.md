@@ -256,8 +256,8 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 - ~~**Phase B — Attendance Integrity**~~ ✅ Done 30 Nov (device attestation + signed offline sync; Play Integrity/App Attest deferred).
 - ~~**Phase C — Async Platform**~~ ✅ Done 30 Nov (Postgres outbox instead of BullMQ/Redis — deliberate; expiry alerts; admin failed-jobs view + stats).
 - ~~**Phase D — Surfaces 2+1**~~ ✅ Done 30 Nov (onboarding fix, outbox scoping, Theme 2, marketing website, F2 closed). Super Admin extraction + platform MFA carried into Phase E as WS8 — plan/design written there, implementation not started.
-- ~~**Phase E — Hardening & Scale**~~ 🔶 Built 30 Nov (see the B–E checklist above); awaiting Talha's verify + push.
-- **Phase G — Performance Management:** goals/OKRs, review cycles, self + manager evaluations, 360 feedback, calibration.
+- ~~**Phase E — Hardening & Scale**~~ ✅ Done 1 Dec 2026 (verify:all ALL GREEN, gate signed, pushed — origin/development at `0be32a8e`). WS8 (Super Admin extraction + platform MFA) still not started, deliberate.
+- **Phase G — Performance Management** 🔶 Built 1 Dec 2026 (agent-side VM harness: 24/24 unit tests against the real service code) — **awaiting Talha's verify + push** via `Mac-HR/PHASE-G-COMMANDS.txt`. Built: schema (4 models — PerformanceCycle/Goal/Evaluation/Feedback — + hand-written migration `20261201120000_phase_g_performance`), backend module (cycles state machine DRAFT → SELF_REVIEW → MANAGER_REVIEW → CALIBRATION → RELEASED → CLOSED, participant snapshot, release-gated per-viewer visibility — employees see manager/final results only after RELEASED, peers get 404, cross-tenant 404 — calibration audit-trailed, 360 feedback visible to HR + subject's manager only, outbox notifications on stage changes), 24 unit tests + e2e spec GG-01…GG-07, web-admin Performance view (cycles, stage advance, calibration screen, goals), mobile employee Performance screen (my goals, self-review, released results, my 360 requests). Draft gate `docs/qa/gates/phase-g.md` (Decision PENDING; GG-01…GG-07 AWAITING VERIFY, GG-08/GG-09 NOT RUN). NOT yet verified anywhere: prisma generate/migrate (the agent VM cannot reach the Prisma engines CDN), the Mac-side test/verify run, and the manual browser/mobile flow.
 - **Phase H — Launch:** security pass + secrets rotation, backup/restore drill, first real client onboarding, store submissions, production deploy with smoke suite.
 - **Phase F — Recruitment:** deferred — only after A–E (and G, if prioritised).
 
@@ -279,6 +279,8 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 | Phase D report | `Mac-HR/docs/qa/phase-d-report.md` · `~/workspace/shiftly-macqhr/phase-d/PHASE-D-REPORT.md` |
 | Phase E report | `Mac-HR/docs/qa/phase-e-report.md` · `~/workspace/shiftly-macqhr/phase-e/PHASE-E-REPORT.md` |
 | Phase E commands (verify + push) | `Mac-HR/PHASE-E-COMMANDS.txt` |
+| Phase G report | `Mac-HR/docs/qa/phase-g-report.md` · `~/workspace/shiftly-macqhr/phase-g/PHASE-G-REPORT.md` |
+| Phase G commands (verify + push) | `Mac-HR/PHASE-G-COMMANDS.txt` |
 | Local DB setup runbook | `Mac-HR/backend/LOCAL-DB-SETUP.txt` |
 | Safe migration commands | `Mac-HR/backend/COMMANDS-TO-RUN.txt` |
 | One-push commands | `Mac-HR/PUSH-EVERYTHING.txt` |
@@ -289,3 +291,7 @@ Documents: `~/workspace/shiftly-macqhr/DESIGN-platform-privacy-architecture.md` 
 *End of document. Prepared 29 Nov 2026 from verified sources: the PRD, the Phase A audit and fix reports, the frontend/seed test report, the browser-agent test report of 29 Nov 2026, the platform privacy design document, and Talha's own terminal outputs (migrate status, generate, seed, build, typecheck) shared in chat. Items marked ⏳/pending have not been done yet; nothing in this document claims otherwise.*
 
 *Updated 30 Nov 2026 (Phase E session): Phases B–D marked done/verified/pushed at `5f104f5d` from the 30 Nov green verify run and Talha's push confirmation; Phase E section added (§7 B–E checklist) from `docs/qa/phase-e-report.md`. Phase E is built but explicitly NOT yet verified or pushed — its status will change only on Talha's `PHASE-E-COMMANDS.txt` run.*
+
+*Updated 1 Dec 2026 (Phase G session): Phase E marked done (verified green, gate signed, pushed at `0be32a8e` on 1 Dec); Phase G built and recorded in §9 + §10 from `docs/qa/phase-g-report.md`. Phase G is explicitly NOT yet verified or pushed — its status changes only on Talha's `PHASE-G-COMMANDS.txt` run.*
+
+*Updated 1 Dec 2026 (Demo Seed): standalone demo seed built — `backend/prisma/seed-demo.ts` (report `Mac-HR/docs/qa/demo-seed-report.md`, run steps `Mac-HR/DEMO-SEED-COMMANDS.txt`). Two demo businesses (demo-retail / demo-logistics, 12 users each, password Password123!) with data in every module: attendance, leaves in all approval states, claims, a LOCKED payroll run + WPS, documents (incl. one expired ID), performance (retail SELF_REVIEW, logistics RELEASED), notifications, audit logs, outbox. Idempotent, local-DB-only guard, never touches the platform seed. Agent-side validated (typecheck + full execution against a schema-validating fake client); first real run is Talha's.*

@@ -2246,7 +2246,7 @@ describe('Web Admin UI state guards', () => {
     await renderHeader(baseSession);
 
     const openCopilotBtn = container.querySelector(
-      'button[title="MacqHR AI Copilot"]',
+      'button[title="Shiftly AI Copilot"]',
     ) as HTMLButtonElement;
     await act(async () => {
       openCopilotBtn.click();

@@ -6,7 +6,7 @@ import { OutboxQueueService } from '../src/modules/queue/outbox-queue.service';
 import { OutboxWorkerService } from '../src/modules/queue/outbox-worker.service';
 import { createTestApp } from './utils/test-app';
 import { resetDatabase, testPrisma } from './utils/test-db';
-import { createUser, TEST_PASSWORD } from './utils/fixtures';
+import { createUser, ensureDefaultWorkspace, TEST_PASSWORD } from './utils/fixtures';
 
 describe('Phase C — durable outbox queue (GC-01..04)', () => {
   let app: INestApplication;
@@ -90,7 +90,23 @@ describe('Phase C — durable outbox queue (GC-01..04)', () => {
   });
 
   it('GC-02: a failed delivery backs off, dead-letters at maxAttempts, and an admin can replay it', async () => {
-    const row = await enqueue('EMAIL:GC:dlq', 2);
+    // Tenant isolation (Phase A/D rule, upheld 2026-12-01): an outbox row is
+    // visible to a workspace admin only when attributed to their workspace —
+    // attribution comes from payloadJson.workspaceId, which the DB trigger
+    // stamps onto the row. The original version of this test enqueued an
+    // UNATTRIBUTED job and expected the tenant HR token to list/replay it;
+    // unattributed rows are platform-operator-only, so the job is now
+    // enqueued into the HR admin's own (default) workspace. The queue
+    // contract under test (backoff → DEAD → replay → delivered) is unchanged.
+    const workspace = await ensureDefaultWorkspace(testPrisma);
+    const row = await queue.enqueue({
+      idempotencyKey: 'EMAIL:GC:dlq',
+      provider: 'EMAIL',
+      eventType: 'GC_TEST',
+      resourceId: 'resource-1',
+      payloadJson: { test: true, workspaceId: workspace.id },
+      maxAttempts: 2,
+    });
     deliver.mockRejectedValue(new Error('provider down'));
     const beforeRetryAt = Date.now();
 

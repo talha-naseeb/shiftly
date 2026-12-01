@@ -9,6 +9,26 @@ import { Card, CardContent, CardHeader } from '../ui/Card';
 import { FormField, inputClassName, selectClassName } from '../ui/FormControls';
 import { cn } from '../ui/cn';
 
+/**
+ * The stored outbox `lastError` is an operator-grade string: it can name
+ * environment variables and internal transport detail (e.g. "Email transport
+ * not configured (set EMAIL_WEBHOOK_URL); message not sent."). This panel is
+ * client-facing, so raw errors are never rendered — they are mapped to a
+ * customer-safe label. Platform-facing views keep the full detail.
+ */
+function customerSafeJobError(job: OutboxJobRecord, isArabic: boolean): string {
+  const raw = (job.lastError ?? '').toLowerCase();
+  if (!raw) {
+    return isArabic ? 'لا يوجد سبب مسجّل.' : 'No error recorded.';
+  }
+  if (raw.includes('not configured') || raw.includes('webhook')) {
+    return isArabic
+      ? 'فشل التسليم — خدمة البريد غير متاحة.'
+      : 'Delivery failed — email service unavailable.';
+  }
+  return isArabic ? 'فشل التسليم.' : 'Delivery failed.';
+}
+
 interface PayrollToolsSectionProps {
   isArabic: boolean;
   integrations: IntegrationConfigItem[];
@@ -208,12 +228,14 @@ export const PayrollToolsSection: React.FC<PayrollToolsSectionProps> = ({
                           </span>
                         </div>
                         <p className="text-xs text-ink-secondary break-words">
-                          {job.lastError || (isArabic ? 'لا يوجد سبب مسجّل.' : 'No error recorded.')}
+                          {customerSafeJobError(job, isArabic)}
                         </p>
-                        <p className="text-[11px] text-ink-secondary tabular-nums">
-                          {isArabic ? 'المحاولة التالية:' : 'Next retry:'}{' '}
-                          {new Date(job.runAt).toLocaleString(isArabic ? 'ar-SA' : 'en-US')}
-                        </p>
+                        {job.status !== 'DEAD' && (
+                          <p className="text-[11px] text-ink-secondary tabular-nums">
+                            {isArabic ? 'المحاولة التالية:' : 'Next retry:'}{' '}
+                            {new Date(job.runAt).toLocaleString(isArabic ? 'ar-SA' : 'en-US')}
+                          </p>
+                        )}
                       </div>
                       <Button
                         variant="outline"

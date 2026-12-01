@@ -5,6 +5,7 @@ import {
   CurrentUser,
 } from '../../common/decorators/current-user.decorator';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
+import { PlatformAdminGuard } from '../../common/guards/platform-admin.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { getRecentHttpLogs } from '../../common/middleware/http-logger.middleware';
 import { AuditLogsService } from './audit-logs.service';
@@ -13,6 +14,11 @@ import { AuditLogsQueryDto } from './dto/audit-logs-query.dto';
 @ApiTags('Audit Logs')
 @Controller('audit-logs')
 @ApiBearerAuth()
+// Audit-log READS are platform-operator-only (product decision, 2026-12-01):
+// a client workspace admin — even OWNER, even with the plan's `audit`
+// entitlement — gets 403. Audit WRITING is unaffected: AuditService keeps
+// recording events for every workspace exactly as before.
+@UseGuards(PlatformAdminGuard)
 export class AuditLogsController {
   constructor(private readonly auditLogsService: AuditLogsService) {}
 

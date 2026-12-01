@@ -6,6 +6,7 @@ import {
   CalendarCheck2,
   Users,
   Coins,
+  Target,
   ShieldAlert,
   ShieldCheck,
   Layers,
@@ -26,6 +27,7 @@ export type AdminTab =
   | 'leaves'
   | 'employees'
   | 'payroll'
+  | 'performance'
   | 'workspaces'
   | 'platform'
   | 'logs';
@@ -124,6 +126,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
           icon: Coins,
         },
         {
+          id: 'performance',
+          labelEn: 'Performance',
+          labelAr: 'الأداء',
+          icon: Target,
+        },
+        {
           id: 'workspaces',
           labelEn: session.user.isPlatformAdmin ? 'Workspaces & SSO' : 'Company & Team',
           labelAr: session.user.isPlatformAdmin
@@ -141,12 +149,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
               },
             ]
           : []),
-        {
-          id: 'logs',
-          labelEn: 'Audit Logs',
-          labelAr: 'سجل التدقيق',
-          icon: ShieldAlert,
-        },
+        // Audit logs are platform-owner-only (product decision,
+        // 2026-12-01): clients never see this item — the route guard in
+        // App.tsx and the backend PlatformAdminGuard enforce the same rule.
+        ...(session.user.isPlatformAdmin
+          ? [
+              {
+                id: 'logs' as const,
+                labelEn: 'Audit Logs',
+                labelAr: 'سجل التدقيق',
+                icon: ShieldAlert,
+              },
+            ]
+          : []),
       ],
     },
   ];
@@ -164,13 +179,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
         !isMobile && (collapsed ? 'w-20' : 'w-64'),
       )}
     >
-      {/* Brand Header */}
-      <div className="h-14 px-4 flex items-center justify-between gap-2 border-b border-white/10">
-        <div className="min-w-0 overflow-hidden">
+      {/* Brand Header — logo only. The collapse toggle moved to a full-width
+          row at the very bottom of the sidebar: in the collapsed rail this
+          header previously had to fit the badge AND the toggle button into
+          w-20 with px-4 padding, which squeezed and spilled the logo.
+          Collapsed now shows just the badge, centred in a fixed-height,
+          overflow-hidden slot; expanded shows the full lockup. */}
+      <div
+        className={cn(
+          'h-14 flex items-center border-b border-white/10',
+          collapsed ? 'justify-center px-0' : 'justify-between gap-2 px-4',
+        )}
+      >
+        <div className="h-14 min-w-0 flex items-center justify-center overflow-hidden">
           <ShiftlyLogo size="md" surface="dark" showWordmark={!collapsed} />
         </div>
 
-        {isMobile ? (
+        {isMobile && (
           <button
             type="button"
             onClick={onCloseMobile}
@@ -178,20 +203,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             className="min-w-[34px] min-h-[34px] inline-flex items-center justify-center rounded-lg text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
           >
             <X size={17} aria-hidden="true" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onToggleCollapse}
-            aria-label={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-            title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
-            className="min-w-[32px] min-h-[32px] inline-flex items-center justify-center rounded-lg text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300"
-          >
-            {collapsed ? (
-              <PanelLeftOpen size={16} className="rtl:rotate-180" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose size={16} className="rtl:rotate-180" aria-hidden="true" />
-            )}
           </button>
         )}
       </div>
@@ -325,6 +336,31 @@ export const Sidebar: React.FC<SidebarProps> = ({
           {!collapsed && <span>{isArabic ? 'تسجيل الخروج' : 'Sign out'}</span>}
         </button>
       </div>
+
+      {/* Collapse / Expand — full-width row at the very bottom (desktop only;
+          the mobile drawer keeps its header close button instead). Visible
+          and clickable in both states. */}
+      {!isMobile && (
+        <div className="border-t border-white/10">
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            title={collapsed ? 'Expand Sidebar' : 'Collapse Sidebar'}
+            className={cn(
+              'w-full min-h-[44px] flex items-center gap-2.5 px-[22px] py-2.5 text-[13px] font-medium text-emerald-100/60 hover:text-white hover:bg-white/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300',
+              collapsed && 'justify-center px-0',
+            )}
+          >
+            {collapsed ? (
+              <PanelLeftOpen size={16} className="rtl:rotate-180 flex-shrink-0" aria-hidden="true" />
+            ) : (
+              <PanelLeftClose size={16} className="rtl:rotate-180 flex-shrink-0" aria-hidden="true" />
+            )}
+            {!collapsed && <span>{isArabic ? 'طي القائمة' : 'Collapse'}</span>}
+          </button>
+        </div>
+      )}
     </aside>
   );
 };

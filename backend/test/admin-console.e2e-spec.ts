@@ -15,6 +15,7 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
   let hrToken: string;
   let managerToken: string;
   let employeeToken: string;
+  let superToken: string;
 
   beforeAll(async () => {
     app = await createTestApp();
@@ -28,6 +29,10 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
     superAdmin = await createUser(testPrisma, {
       email: 'super.admin@shiftly.app',
       role: 'SUPER_ADMIN',
+      // The platform operator: audit-log reads are platform-owner-only
+      // (product decision, 2026-12-01), so the positive audit assertions
+      // below run on this token, not the workspace HR token.
+      isPlatformAdmin: true,
       branchId: branchRiyadh.id,
     });
 
@@ -59,6 +64,7 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
       ],
     });
 
+    superToken = await login('super.admin@shiftly.app');
     hrToken = await login('hr.admin@shiftly.app');
     managerToken = await login('manager.tariq@shiftly.app');
     employeeToken = await login('employee.rahaf@shiftly.app');
@@ -191,10 +197,11 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
 
     expect(updateRes.body.geofenceRadiusMeters).toBe(350);
 
-    // Verify audit log
+    // Verify audit log — reads are platform-operator-only, so this is
+    // read back on the operator token (the HR token now gets 403).
     const auditRes = await request(app.getHttpServer())
       .get('/api/audit-logs?action=BRANCH_CREATED')
-      .set('Authorization', `Bearer ${hrToken}`)
+      .set('Authorization', `Bearer ${superToken}`)
       .expect(200);
 
     expect(auditRes.body.items.some((a: any) => a.action === 'BRANCH_CREATED')).toBe(true);
@@ -358,9 +365,10 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
   });
 
   // ─── ADM-09: Audit Logs Read-Only Viewer ─────────────────────────────────────
-  it('ADM-09: HR queries audit logs with filters; no edit/delete endpoints exist', async () => {
-    // Tenant audit logs are scoped to the workspace; generate a workspace
-    // stamped entry through an HR action first.
+  it('ADM-09: audit logs are platform-operator-only; no edit/delete endpoints exist', async () => {
+    // Audit events keep being recorded for the workspace (writing is
+    // unchanged); generate a workspace-stamped entry through an HR action
+    // first.
     await request(app.getHttpServer())
       .post('/api/employees')
       .set('Authorization', `Bearer ${hrToken}`)
@@ -377,9 +385,16 @@ describe('Phase 10: Admin Console & Notifications (e2e) — ADM-01 to ADM-10, IN
       })
       .expect(201);
 
-    const auditRes = await request(app.getHttpServer())
+    // A client workspace admin — even HR — can no longer read audit logs.
+    await request(app.getHttpServer())
       .get('/api/audit-logs?pageSize=10&page=1')
       .set('Authorization', `Bearer ${hrToken}`)
+      .expect(403);
+
+    // The platform operator reads the same workspace's logs as before.
+    const auditRes = await request(app.getHttpServer())
+      .get('/api/audit-logs?pageSize=10&page=1')
+      .set('Authorization', `Bearer ${superToken}`)
       .expect(200);
 
     expect(auditRes.body.items).toBeDefined();

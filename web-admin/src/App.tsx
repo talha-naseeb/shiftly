@@ -2,11 +2,13 @@ import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 
 import { Sidebar, AdminTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { AdminLoginScreen } from './components/AdminLoginScreen';
+import { ChangePasswordScreen } from './components/ChangePasswordScreen';
 import { StateNotice } from './components/ui/StateNotice';
 import { Button } from './components/ui/Button';
 import {
   clearAdminSession,
   getStoredAdminSession,
+  PASSWORD_CHANGE_REQUIRED_EVENT,
   SESSION_EXPIRED_EVENT,
 } from './api/adminSession';
 import {
@@ -15,6 +17,7 @@ import {
   deleteBranch,
   downloadWps,
   fetchAdminAttendance,
+  fetchAdminAttendanceTrend,
   fetchAdminBranches,
   fetchAdminEmployees,
   fetchAdminLeaves,
@@ -63,6 +66,9 @@ const PlatformWorkspacesView = lazy(() =>
     default: m.PlatformWorkspacesView,
   })),
 );
+const PerformanceView = lazy(() =>
+  import('./components/PerformanceView').then((m) => ({ default: m.PerformanceView })),
+);
 
 export const App: React.FC = () => {
   const [currentTab, setCurrentTab] = useState<AdminTab>(() => {
@@ -90,12 +96,15 @@ export const App: React.FC = () => {
   });
   const [session, setSession] = useState<UserSession | null>(() => getStoredAdminSession());
   const [sessionExpiredNotice, setSessionExpiredNotice] = useState<string | null>(null);
+  const [passwordChangeRequired, setPasswordChangeRequired] = useState(false);
+  const [accessKeySeen, setAccessKeySeen] = useState<string | null>(null);
 
   // Route-scoped cached slices (loaded lazily only when the active route needs them)
   const [employees, setEmployees] = useState<AdminEmployee[] | null>(null);
   const [branches, setBranches] = useState<AdminBranch[] | null>(null);
   const [leaves, setLeaves] = useState<AdminLeaveItem[] | null>(null);
   const [attendance, setAttendance] = useState<LivePunchLog[] | null>(null);
+  const [attendanceTrend, setAttendanceTrend] = useState<LivePunchLog[] | null>(null);
   const [payroll, setPayroll] = useState<PayrollSummary | null>(null);
 
   const [routeLoading, setRouteLoading] = useState(false);
@@ -116,6 +125,32 @@ export const App: React.FC = () => {
     },
     [workspaceSlug],
   );
+
+  // Route access guard, resolved during render — before any view mounts.
+  // The 'platform' and 'logs' views are operator-only (audit logs became
+  // platform-owner-only on 2026-12-01): when the session changes (sign-in
+  // or a restored session) and the restored/requested tab is an
+  // operator-only tab for a non-operator, fall back to the dashboard
+  // immediately. Adjusting state during render re-renders before anything
+  // commits, so the guarded view never renders, its API calls never fire,
+  // and no error is shown — the user simply lands on the dashboard as if
+  // the route was never requested. A platform admin is untouched.
+  const onOperatorOnlyTab = currentTab === 'platform' || currentTab === 'logs';
+  const accessKey = session
+    ? `${session.user.id}:${session.user.isPlatformAdmin === true}:${onOperatorOnlyTab}`
+    : null;
+  if (accessKey !== accessKeySeen) {
+    setAccessKeySeen(accessKey);
+    if (session && onOperatorOnlyTab && session.user.isPlatformAdmin !== true) {
+      setCurrentTab('overview');
+      if (typeof window !== 'undefined') {
+        const targetPath = pathForTab('overview', workspaceSlug);
+        if (window.location.pathname !== targetPath) {
+          window.history.replaceState({ tab: 'overview' }, '', targetPath);
+        }
+      }
+    }
+  }
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -177,6 +212,7 @@ export const App: React.FC = () => {
     branches: false,
     leaves: false,
     attendance: false,
+    attendanceTrend: false,
     payroll: false,
   });
   const sessionEpochRef = useRef(0);
@@ -191,6 +227,7 @@ export const App: React.FC = () => {
       branches: false,
       leaves: false,
       attendance: false,
+      attendanceTrend: false,
       payroll: false,
     };
   }, []);
@@ -203,8 +240,8 @@ export const App: React.FC = () => {
       const seq = ++routeLoadSeqRef.current;
       setLoadError(null);
 
-      // /logs, /workspaces, and /platform manage their own requests inside their views
-      if (tab === 'logs' || tab === 'workspaces' || tab === 'platform') {
+      // /logs, /workspaces, /platform and /performance manage their own requests inside their views
+      if (tab === 'logs' || tab === 'workspaces' || tab === 'platform' || tab === 'performance') {
         setRouteLoading(false);
         return;
       }
@@ -243,6 +280,14 @@ export const App: React.FC = () => {
               if (sessionEpochRef.current !== epoch) return;
               c.attendance = true;
               setAttendance(v);
+            }),
+          );
+        if (force || !c.attendanceTrend)
+          tasks.push(
+            fetchAdminAttendanceTrend().then((v) => {
+              if (sessionEpochRef.current !== epoch) return;
+              c.attendanceTrend = true;
+              setAttendanceTrend(v);
             }),
           );
         if (force || !c.payroll)
@@ -369,6 +414,23 @@ export const App: React.FC = () => {
       window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
   }, [isArabic, resetRouteCache]);
 
+  // Defensive route to the change-password screen: any API response that
+  // comes back PASSWORD_CHANGE_REQUIRED (e.g. a session stored before the
+  // login response carried the flag) sends the user to the gate screen
+  // instead of bouncing them to login.
+  useEffect(() => {
+    const handlePasswordChangeRequired = () => setPasswordChangeRequired(true);
+    window.addEventListener(
+      PASSWORD_CHANGE_REQUIRED_EVENT,
+      handlePasswordChangeRequired,
+    );
+    return () =>
+      window.removeEventListener(
+        PASSWORD_CHANGE_REQUIRED_EVENT,
+        handlePasswordChangeRequired,
+      );
+  }, []);
+
   const handleLogout = () => {
     clearAdminSession();
     resetRouteCache();
@@ -413,6 +475,30 @@ export const App: React.FC = () => {
       />
     );
   }
+
+  // Forced password-change gate: the user IS authenticated, but the account
+  // still carries a temporary password. Nothing of the main app renders
+  // until the password is replaced — the backend enforces the same rule
+  // (403 PASSWORD_CHANGE_REQUIRED on every other endpoint).
+  if (session.user.mustChangePassword || passwordChangeRequired) {
+    return (
+      <ChangePasswordScreen
+        session={session}
+        onPasswordChanged={(newSession) => {
+          setPasswordChangeRequired(false);
+          setSessionExpiredNotice(null);
+          setSession(newSession);
+        }}
+        onSignOut={handleLogout}
+        isDark={isDark}
+        onToggleTheme={() => setIsDark((d) => !d)}
+        isArabic={isArabic}
+        onToggleLanguage={() => setIsArabic((a) => !a)}
+      />
+    );
+  }
+
+  const isPlatformAdmin = session.user.isPlatformAdmin === true;
 
   const pendingLeavesCount = leaves
     ? leaves.filter(
@@ -554,6 +640,7 @@ export const App: React.FC = () => {
                   branches={branches}
                   leaves={leaves}
                   attendance={attendance}
+                  attendanceTrend={attendanceTrend ?? []}
                   payroll={payroll}
                 />
               ) : (
@@ -669,11 +756,17 @@ export const App: React.FC = () => {
               />
             )}
 
-            {currentTab === 'platform' && (
+            {currentTab === 'platform' && isPlatformAdmin && (
               <PlatformWorkspacesView isArabic={isArabic} session={session} />
             )}
 
-            {currentTab === 'logs' && <AuditLogsView isArabic={isArabic} />}
+            {currentTab === 'performance' && (
+              <PerformanceView isArabic={isArabic} session={session} />
+            )}
+
+            {currentTab === 'logs' && isPlatformAdmin && (
+              <AuditLogsView isArabic={isArabic} />
+            )}
           </Suspense>
           {routeLoading && currentTab !== 'logs' && (
             <span className="sr-only">Loading route data</span>

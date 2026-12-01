@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Eye,
   KeyRound,
   Pencil,
   Plus,
@@ -34,6 +35,7 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge, type BadgeTone } from './ui/Badge';
 import { ModalShell } from './ui/ModalShell';
+import { DrawerShell } from './ui/DrawerShell';
 import { EmptyState, StateNotice } from './ui/StateNotice';
 import { inputClassName, selectClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
@@ -56,7 +58,7 @@ interface QueryState {
   pageSize: number;
 }
 
-type DrawerKind = 'create' | 'edit' | 'change' | 'deactivate' | null;
+type DrawerKind = 'create' | 'edit' | 'change' | 'deactivate' | 'profile' | null;
 
 type TemporaryCredential = { name: string; password: string } | null;
 
@@ -631,7 +633,11 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
               {rows.map((employee) => (
                 <tr
                   key={employee.id}
-                  className="transition-colors hover:bg-surface-subtle/60"
+                  onClick={() => {
+                    setSelected(employee);
+                    setDrawer('profile');
+                  }}
+                  className="cursor-pointer transition-colors hover:bg-surface-subtle/60"
                 >
                   <td className="px-4 py-3.5">
                     <div className="flex flex-col">
@@ -679,8 +685,25 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                       {isArabic ? 'أساسي' : 'Basic'} {employee.basicSalarySar.toLocaleString()}
                     </span>
                   </td>
-                  <td className="px-4 py-3.5">
+                  <td
+                    className="px-4 py-3.5"
+                    onClick={(event) => event.stopPropagation()}
+                  >
                     <div className="flex items-center justify-end gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelected(employee);
+                          setDrawer('profile');
+                        }}
+                        aria-label={
+                          isArabic ? `عرض ملف ${employee.name}` : `View ${employee.name}'s profile`
+                        }
+                        title={isArabic ? 'عرض الملف' : 'View profile'}
+                        className={ROW_ACTION_CLASS}
+                      >
+                        <Eye size={15} aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -824,6 +847,144 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             await refresh();
           }}
         />
+      )}
+
+      {drawer === 'profile' && selected && (
+        <DrawerShell
+          open={true}
+          onClose={closeOverlay}
+          widthClass="max-w-xl"
+          closeLabel={isArabic ? 'إغلاق الملف' : 'Close profile'}
+          title={
+            <span className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 rounded-full bg-brand-500" aria-hidden="true" />
+              <span>{selected.name}</span>
+            </span>
+          }
+          subtitle={`${selected.jobTitle} • ${selected.employeeId}`}
+          footer={
+            <div className="flex items-center justify-end gap-2">
+              <Button variant="outline" size="md" onClick={closeOverlay}>
+                {isArabic ? 'إغلاق' : 'Close'}
+              </Button>
+              <Button variant="primary" size="md" onClick={() => setDrawer('edit')}>
+                <Pencil size={14} aria-hidden="true" />
+                {isArabic ? 'تعديل الملف' : 'Edit profile'}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge tone={roleBadgeTone(selected.role)}>{selected.role}</Badge>
+              <Badge tone={statusBadgeTone(selected)}>
+                {employeeStatusLabel(selected, isArabic)}
+              </Badge>
+              <Badge tone={selected.isRemoteAllowed ? 'info' : 'neutral'}>
+                {selected.isRemoteAllowed
+                  ? isArabic
+                    ? 'العمل عن بُعد مسموح'
+                    : 'Remote allowed'
+                  : isArabic
+                    ? 'العمل عن بُعد غير مسموح'
+                    : 'Remote not allowed'}
+              </Badge>
+            </div>
+
+            {(
+              [
+                {
+                  title: isArabic ? 'بيانات العمل' : 'Work details',
+                  rows: [
+                    [isArabic ? 'الرقم الوظيفي' : 'Employee ID', selected.employeeId],
+                    [isArabic ? 'البريد الإلكتروني' : 'Email', selected.email],
+                    [isArabic ? 'الهاتف' : 'Phone', selected.phone],
+                    [isArabic ? 'المسمى الوظيفي' : 'Job title', selected.jobTitle],
+                    [isArabic ? 'القسم' : 'Department', selected.department],
+                    [isArabic ? 'الفرع' : 'Branch', selected.branchName],
+                    [
+                      isArabic ? 'المدير المباشر' : 'Reporting manager',
+                      selected.managerName ?? '—',
+                    ],
+                  ],
+                },
+                {
+                  title: isArabic ? 'الهوية' : 'Identity',
+                  rows: [
+                    [
+                      isArabic ? 'الجنسية' : 'Nationality',
+                      selected.isSaudi
+                        ? isArabic
+                          ? 'سعودي'
+                          : 'Saudi citizen'
+                        : isArabic
+                          ? 'غير سعودي'
+                          : 'Non-Saudi',
+                    ],
+                    [
+                      selected.isSaudi
+                        ? isArabic
+                          ? 'رقم الهوية الوطنية'
+                          : 'National ID'
+                        : isArabic
+                          ? 'رقم الإقامة'
+                          : 'Iqama number',
+                      selected.nationalOrIqamaId,
+                    ],
+                  ],
+                },
+                {
+                  title: isArabic ? 'الراتب (ر.س)' : 'Salary (SAR)',
+                  rows: [
+                    [
+                      isArabic ? 'الراتب الأساسي' : 'Basic salary',
+                      selected.basicSalarySar.toLocaleString(),
+                    ],
+                    [
+                      isArabic ? 'بدل السكن' : 'Housing allowance',
+                      selected.housingAllowanceSar.toLocaleString(),
+                    ],
+                    [
+                      isArabic ? 'بدل النقل' : 'Transport allowance',
+                      selected.transportAllowanceSar.toLocaleString(),
+                    ],
+                    [
+                      isArabic ? 'خصم التأمينات (الموظف)' : 'GOSI deduction (employee)',
+                      selected.gosiEmployeeDeductionSar.toLocaleString(),
+                    ],
+                    [
+                      isArabic ? 'مساهمة التأمينات (صاحب العمل)' : 'GOSI contribution (employer)',
+                      selected.gosiEmployerContributionSar.toLocaleString(),
+                    ],
+                    [
+                      isArabic ? 'صافي الراتب' : 'Net salary',
+                      selected.netSalarySar.toLocaleString(),
+                    ],
+                  ],
+                },
+              ] as { title: string; rows: [string, string][] }[]
+            ).map((section) => (
+              <section key={section.title}>
+                <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-ink-muted">
+                  {section.title}
+                </h4>
+                <dl className="divide-y divide-line rounded-xl border border-line">
+                  {section.rows.map(([label, value]) => (
+                    <div
+                      key={label}
+                      className="flex items-center justify-between gap-4 px-4 py-2.5"
+                    >
+                      <dt className="text-xs font-medium text-ink-secondary">{label}</dt>
+                      <dd className="text-[13px] font-semibold text-ink-primary text-end tabular-nums">
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
+        </DrawerShell>
       )}
 
       {drawer === 'edit' && selected && (

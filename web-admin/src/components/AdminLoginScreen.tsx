@@ -167,7 +167,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
         </div>
 
         <section className="rounded-2xl bg-surface-card border border-line shadow-card p-6 sm:p-7">
-          <form className="space-y-4" onSubmit={handleSubmit}>
+          <form className="space-y-4" onSubmit={handleSubmit} autoComplete="off">
             {sessionExpiredNotice && (
               <StateNotice
                 tone="warning"
@@ -238,7 +238,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                 onBlur={() => void handleEmailBlur()}
                 placeholder="name@company.com"
                 className={inputClassName}
-                autoComplete="email"
+                autoComplete="off"
               />
             </label>
 
@@ -266,7 +266,7 @@ export const AdminLoginScreen: React.FC<AdminLoginScreenProps> = ({
                   onChange={(event) => setPassword(event.target.value)}
                   placeholder="••••••••••••"
                   className={`${inputClassName} pe-10`}
-                  autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                  autoComplete={mode === 'register' ? 'new-password' : 'off'}
                 />
                 <button
                   type="button"

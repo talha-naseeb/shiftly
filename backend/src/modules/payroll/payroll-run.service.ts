@@ -563,18 +563,28 @@ export class PayrollRunService {
 
   async getCompanyPayrollSummary(periodInput?: string, workspaceId?: string | null) {
     const workspace = requireWorkspaceId(workspaceId);
-    const rules = resolvePayrollRuleSet(normalizePeriod(periodInput));
-    if (periodInput) {
-      const period = normalizePeriod(periodInput);
-      const existingRun = await this.prisma.payrollRun.findUnique({
-        where: { workspaceId_period: { workspaceId: workspace, period } },
-        include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
-      });
-      if (existingRun) {
-        return formatPayrollRunResponse(existingRun);
-      }
+    // Always resolve the period (defaults to the current month) and read the
+    // period's run in ANY state (PREPARED / REVIEWED / LOCKED), returning the
+    // exact snapshotted totals the Payroll page shows. Previously the run was
+    // only consulted when a period was explicitly passed, and the dashboard
+    // (which passes none) got a live projection from current salaries that
+    // disagreed with the Payroll page — or nothing at all.
+    const period = normalizePeriod(periodInput);
+    const existingRun = await this.prisma.payrollRun.findUnique({
+      where: { workspaceId_period: { workspaceId: workspace, period } },
+      include: { payslips: { orderBy: { employeeIdSnapshot: 'asc' } } },
+    });
+    if (existingRun) {
+      return formatPayrollRunResponse(existingRun);
     }
 
+    // No run exists for the period yet: fall back to the live salary
+    // projection — the same figures the Payroll page previews before a run
+    // is prepared. Run-or-projection keeps the dashboard and the Payroll
+    // page in agreement in both worlds: a stored run (any state) wins when
+    // one exists; otherwise the summary projects from current salaries
+    // instead of reporting zeroes for a workspace full of salaried staff.
+    const rules = resolvePayrollRuleSet(period);
     const employees = await this.prisma.user.findMany({
       where: {
         isActive: true,

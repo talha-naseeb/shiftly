@@ -83,6 +83,7 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
     employee?.isRemoteAllowed ?? false,
   );
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [hasValidated, setHasValidated] = useState(false);
   const [pending, setPending] = useState(false);
   const isEdit = mode === 'edit';
 
@@ -93,11 +94,22 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
     : ['EMPLOYEE', 'MANAGER', 'HR_ADMIN'];
 
   const setField = <K extends keyof EmployeeDraft>(key: K, value: EmployeeDraft[K]) => {
-    setDraft((current) => ({ ...current, [key]: value }));
+    setDraft((current) => {
+      const next = { ...current, [key]: value };
+      // Once the form has been validated (first submit attempt), keep the
+      // error map in lock-step with the CURRENT values: a field that now
+      // holds a valid value must never keep showing its old error, and a
+      // field edited into an invalid value shows its error immediately.
+      if (hasValidated) {
+        setErrors(validateEmployeeDraft(next));
+      }
+      return next;
+    });
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    setHasValidated(true);
     const nextErrors = validateEmployeeDraft(draft);
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
@@ -212,7 +224,7 @@ export const EmployeeFormDrawer: React.FC<EmployeeFormDrawerProps> = ({
               aria-invalid={Boolean(errors.employeeId) || undefined}
               onChange={(event) => setField('employeeId', event.target.value)}
               className={cn(inputClassName, 'tabular-nums')}
-              placeholder="EMP-006"
+              placeholder={isArabic ? 'مثال: EMP-001' : 'e.g. EMP-001'}
             />
           </FormField>
 

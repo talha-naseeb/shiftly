@@ -12,7 +12,7 @@ export class AppController {
   @Public()
   @Get()
   @ApiOperation({ summary: 'API Root Health & System Discovery' })
-  @ApiResponse({ status: 200, description: 'Shiftly / MacqHR Backend is operational.' })
+  @ApiResponse({ status: 200, description: 'Shiftly Backend is operational.' })
   async getRoot(@Req() req: Request) {
     return this.buildHealthPayload(req);
   }
@@ -81,7 +81,7 @@ export class AppController {
 
     const payload = {
       status: dbStatus === 'up' ? 'ok' : 'degraded',
-      service: 'Shiftly / MacqHR Enterprise API',
+      service: 'Shiftly Enterprise API',
       version: '1.0.0',
       requestId: (req as any).requestId || req.headers['x-request-id'] || null,
       uptimeSeconds: Math.floor(process.uptime()),

@@ -211,9 +211,13 @@ export class OutboxQueueService {
     return released.count;
   }
 
-  async stats(): Promise<OutboxQueueStats> {
+  async stats(workspaceId?: string): Promise<OutboxQueueStats> {
     const rows = await this.prisma.integrationOutboxEvent.groupBy({
       by: ['status'],
+      // Tenant scoping: when a workspaceId is supplied (the controller
+      // derives it from the caller's session, never from a query param),
+      // the counts cover that workspace only. No argument = platform-wide.
+      where: workspaceId ? { workspaceId } : undefined,
       _count: { _all: true },
     });
     const counts: Record<string, number> = {};
@@ -256,6 +260,7 @@ export class OutboxQueueService {
     provider?: IntegrationProvider;
     status?: IntegrationEventStatus;
     resourceId?: string;
+    workspaceId?: string;
     take?: number;
   }): Promise<IntegrationOutboxEvent[]> {
     return this.prisma.integrationOutboxEvent.findMany({
@@ -263,6 +268,9 @@ export class OutboxQueueService {
         ...(filter.provider ? { provider: filter.provider } : {}),
         ...(filter.status ? { status: filter.status } : {}),
         ...(filter.resourceId ? { resourceId: filter.resourceId } : {}),
+        // Tenant scoping: only set by the controller from the caller's
+        // authenticated session — never from a client-supplied parameter.
+        ...(filter.workspaceId ? { workspaceId: filter.workspaceId } : {}),
       },
       orderBy: [{ runAt: 'asc' }, { createdAt: 'asc' }],
       take: filter.take ?? 100,

@@ -17,7 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { AdminBranch, AdminEmployee, AdminLeaveItem, LivePunchLog } from '../data/mockAdminData';
-import { PayrollSummary } from '../api/client';
+import { PayrollSummary, toLocalIsoDate } from '../api/client';
 import { AdminTab } from './Sidebar';
 import { PageHeader } from './ui/PageHeader';
 import { Card } from './ui/Card';
@@ -34,6 +34,7 @@ interface OverviewViewProps {
   branches: AdminBranch[];
   leaves: AdminLeaveItem[];
   attendance: LivePunchLog[];
+  attendanceTrend: LivePunchLog[];
   payroll: PayrollSummary;
 }
 
@@ -46,6 +47,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   branches,
   leaves,
   attendance,
+  attendanceTrend,
   payroll,
 }) => {
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(6);
@@ -79,23 +81,51 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   const remoteEligibleCount = employees.filter((e) => e.isRemoteAllowed).length;
   const officeAssignedCount = Math.max(0, employees.length - remoteEligibleCount);
 
-  // 7-day Saudi workweek attendance trend (anchored to live headcount & today's punches)
+  // 7-day attendance trend built entirely from real punches. Prior days are
+  // grouped from the ranged /attendance/all fetch by dateIso; today's point
+  // summarises the very same `attendance` list the KPI cards and the live
+  // stream use — one source of truth, so the chart cannot disagree with
+  // the rest of the page. (Previously this chart fabricated every point
+  // from headcount percentages, e.g. "Verified: 4" on a day with 0 punches.)
   const weeklyTrend = useMemo(() => {
-    const total = Math.max(employees.length, 5);
-    const todayVerified = Math.max(checkedIn, Math.round(total * 0.78));
-    const todayRemote = Math.min(remoteEligibleCount, total);
-    const todayFlagged = flaggedPunchesCount;
+    const summariseDay = (records: LivePunchLog[]) => {
+      const verifiedIds = new Set<string>();
+      const remoteIds = new Set<string>();
+      let verifiedPunches = 0;
+      for (const record of records) {
+        if (record.status === 'VERIFIED') verifiedPunches += 1;
+        if (record.type !== 'CHECK_IN') continue;
+        if (record.workMode === 'REMOTE') {
+          remoteIds.add(record.employeeId);
+        } else if (record.status === 'VERIFIED') {
+          verifiedIds.add(record.employeeId);
+        }
+      }
+      return {
+        verified: verifiedIds.size,
+        remote: remoteIds.size,
+        flagged: records.length - verifiedPunches,
+      };
+    };
 
-    return [
-      { en: 'Sun', ar: 'الأحد', verified: Math.round(total * 0.88), remote: Math.max(1, remoteEligibleCount), flagged: 0 },
-      { en: 'Mon', ar: 'الإثنين', verified: Math.round(total * 0.92), remote: Math.max(1, remoteEligibleCount), flagged: 1 },
-      { en: 'Tue', ar: 'الثلاثاء', verified: Math.round(total * 0.86), remote: Math.max(1, remoteEligibleCount), flagged: 0 },
-      { en: 'Wed', ar: 'الأربعاء', verified: Math.round(total * 0.9), remote: Math.max(1, remoteEligibleCount), flagged: 1 },
-      { en: 'Thu', ar: 'الخميس', verified: Math.round(total * 0.84), remote: Math.max(1, remoteEligibleCount), flagged: 0 },
-      { en: 'Fri', ar: 'الجمعة', verified: Math.round(total * 0.15), remote: Math.min(1, remoteEligibleCount), flagged: 0 },
-      { en: 'Today', ar: 'اليوم', verified: todayVerified, remote: todayRemote, flagged: todayFlagged },
-    ];
-  }, [employees.length, checkedIn, remoteEligibleCount, flaggedPunchesCount]);
+    const dayNamesEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const dayNamesAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const days: { en: string; ar: string; verified: number; remote: number; flagged: number }[] =
+      [];
+
+    for (let offset = 6; offset >= 1; offset -= 1) {
+      const date = new Date();
+      date.setDate(date.getDate() - offset);
+      const iso = toLocalIsoDate(date);
+      days.push({
+        en: dayNamesEn[date.getDay()],
+        ar: dayNamesAr[date.getDay()],
+        ...summariseDay(attendanceTrend.filter((record) => record.dateIso === iso)),
+      });
+    }
+    days.push({ en: 'Today', ar: 'اليوم', ...summariseDay(attendance) });
+    return days;
+  }, [attendance, attendanceTrend]);
 
   // SVG coordinates for the 7-day area chart (width 640, height 190)
   const chartGeom = useMemo(() => {
@@ -467,8 +497,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                 </div>
                 <span className="text-[11px] text-ink-muted">
                   {isArabic
-                    ? 'الأيام السابقة تقديرية · اليوم مباشر'
-                    : 'Prior days: baseline projection · Today: live'}
+                    ? 'آخر ٧ أيام · سجلات حضور فعلية'
+                    : 'Last 7 days · live attendance records'}
                 </span>
               </div>
             </div>

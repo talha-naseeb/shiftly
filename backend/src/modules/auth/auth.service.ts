@@ -116,6 +116,14 @@ export class AuthService {
           fullNameAr: fullName,
           jobTitle: workspaceType === WorkspaceType.BUSINESS ? 'Workspace Owner' : 'Self',
           department: workspaceType === WorkspaceType.BUSINESS ? 'Executive' : 'Personal',
+          // Self-signup owners must not inherit the schema salary defaults
+          // (Basic 10,000 + allowances 3,500): a phantom salary on the owner
+          // profile pollutes the new workspace's payroll. Real figures are
+          // set later via Employment Change. Register path only — the
+          // platform wizard and employee-create paths are untouched.
+          basicSalarySar: 0,
+          housingAllowanceSar: 0,
+          transportAllowanceSar: 0,
           isRemoteAllowed: workspaceType === WorkspaceType.PERSONAL,
           canAccessWebAdmin: workspaceType === WorkspaceType.BUSINESS,
         },
@@ -259,7 +267,7 @@ export class AuthService {
         ipAddress: meta.ipAddress,
       });
       throw new ForbiddenException(
-        'This account is not authorized to access the MacqHR administration console.',
+        'This account is not authorized to access the Shiftly administration console.',
       );
     }
     const tokens = await this.establishSession(user, meta);

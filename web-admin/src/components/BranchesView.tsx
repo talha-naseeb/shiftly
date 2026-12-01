@@ -227,7 +227,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                         {isArabic ? b.nameAr : b.name}
                       </h2>
                       <span className="text-[11px] font-semibold text-brand-600 dark:text-brand-400 tracking-wide block truncate">
-                        {b.code} • {b.city}
+                        {`${b.code} • ${b.city}`}
                       </span>
                     </div>
                   </div>
@@ -246,7 +246,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                     <span>
                       {isArabic ? 'نصف القطر الجغرافي:' : 'Geofence Radius:'}{' '}
                       <strong className="text-ink-primary tabular-nums">
-                        {b.geofenceRadiusMeters} {isArabic ? 'متر' : 'meters'}
+                        {`${b.geofenceRadiusMeters} ${isArabic ? 'متر' : 'meters'}`}
                       </strong>
                     </span>
                   </div>
@@ -254,7 +254,7 @@ export const BranchesView: React.FC<BranchesViewProps> = ({
                   <div className="flex items-center gap-2 text-xs text-ink-secondary tabular-nums">
                     <Users size={14} className="text-sky-600 dark:text-sky-400 shrink-0" aria-hidden="true" />
                     <span>
-                      {b.activeEmployeesCount} {isArabic ? 'موظف مسجل' : 'staff assigned'} •{' '}
+                      {`${b.activeEmployeesCount} ${isArabic ? 'موظف مسجل' : 'staff assigned'} • `}
                       <strong className="text-emerald-700 dark:text-emerald-400">
                         {b.todayPunchesCount} {isArabic ? 'حاضر اليوم' : 'present'}
                       </strong>

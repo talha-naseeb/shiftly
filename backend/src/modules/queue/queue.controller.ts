@@ -3,6 +3,10 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IntegrationEventStatus, IntegrationProvider } from '@prisma/client';
 import { Roles, UserRole } from '../../common/decorators/roles.decorator';
 import { RolesGuard } from '../../common/guards/roles.guard';
+import {
+  AuthenticatedUser,
+  CurrentUser,
+} from '../../common/decorators/current-user.decorator';
 import { OutboxHandlerRegistry } from './outbox-handler';
 import { OutboxQueueService } from './outbox-queue.service';
 import { OutboxWorkerService } from './outbox-worker.service';
@@ -21,30 +25,55 @@ export class QueueController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Queue depth, retry settings and registered providers' })
-  async stats() {
+  async stats(@CurrentUser() user: AuthenticatedUser) {
+    // Same scope as the jobs list: platform operator = global counts,
+    // tenant = their workspace only, no workspace context = zeroes
+    // (fail closed — a tenant must never see other tenants' totals).
+    const scope = this.outboxScope(user);
+    const counts =
+      scope === null
+        ? { pending: 0, running: 0, delivered: 0, failed: 0, dead: 0 }
+        : await this.queue.stats(scope);
     return {
-      ...(await this.queue.stats()),
+      ...counts,
       settings: this.queue.settings(),
       workerEnabled: this.worker.workerEnabled(),
       registeredProviders: this.registry.providers(),
     };
   }
 
+  /**
+   * Outbox visibility scope for the caller: the platform operator keeps the
+   * platform-wide view; everyone else is scoped to their active workspace
+   * (null = no workspace context, fail closed). Same semantics as the
+   * integrations admin outbox — the scope always comes from the
+   * authenticated session, never from a client-supplied parameter.
+   */
+  private outboxScope(user?: AuthenticatedUser): string | null | undefined {
+    if (user?.isPlatformAdmin) return undefined;
+    return user?.workspaceId ?? null;
+  }
+
   @Get('jobs')
   @ApiBearerAuth()
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
-  @ApiOperation({ summary: 'Failed / dead-lettered jobs (defaults to FAILED and DEAD)' })
+  @ApiOperation({ summary: 'Failed / dead-lettered jobs (defaults to FAILED and DEAD, workspace-scoped)' })
   async list(
+    @CurrentUser() user: AuthenticatedUser,
     @Query('status') status?: IntegrationEventStatus,
     @Query('provider') provider?: IntegrationProvider,
     @Query('resourceId') resourceId?: string,
   ) {
+    const scope = this.outboxScope(user);
+    if (scope === null) return [];
     const statuses: IntegrationEventStatus[] = status
       ? [status]
       : ['FAILED', 'DEAD'];
     const rows = await Promise.all(
-      statuses.map((s) => this.queue.list({ status: s, provider, resourceId })),
+      statuses.map((s) =>
+        this.queue.list({ status: s, provider, resourceId, workspaceId: scope }),
+      ),
     );
     return rows
       .flat()
@@ -56,7 +85,16 @@ export class QueueController {
   @UseGuards(RolesGuard)
   @Roles(UserRole.HR_ADMIN, UserRole.SUPER_ADMIN)
   @ApiOperation({ summary: 'Replay a dead-lettered job with a fresh attempt budget' })
-  async replay(@Param('id') id: string) {
+  async replay(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
+    const scope = this.outboxScope(user);
+    if (scope !== undefined) {
+      // Tenant callers may only replay their own workspace's jobs; another
+      // workspace's job id answers 404 so its existence is not leaked.
+      const existing = await this.queue.reload(id);
+      if (!existing || scope === null || existing.workspaceId !== scope) {
+        throw new NotFoundException(`Outbox job ${id} not found.`);
+      }
+    }
     const row = await this.queue.requeue(id);
     if (!row) {
       throw new NotFoundException(`Outbox job ${id} not found.`);

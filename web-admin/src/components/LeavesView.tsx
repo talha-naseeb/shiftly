@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   XCircle,
@@ -15,7 +15,8 @@ import { Card } from './ui/Card';
 import { Button } from './ui/Button';
 import { Badge } from './ui/Badge';
 import { ModalShell } from './ui/ModalShell';
-import { EmptyState } from './ui/StateNotice';
+import { EmptyState, StateNotice } from './ui/StateNotice';
+import { fetchCurrentWorkspace } from '../api/workspacesApi';
 import { useToast } from './ui/ToastProvider';
 import { FormField, textareaClassName } from './ui/FormControls';
 import { cn } from './ui/cn';
@@ -32,6 +33,30 @@ interface LeavesViewProps {
 }
 
 export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDecision }) => {
+  // The approval-pipeline copy must reflect the workspace's ACTUAL
+  // leaveApprovalPolicy — the same value the Company settings page edits.
+  // This banner previously hardcoded "2-Stage", contradicting workspaces
+  // set to Manager Approval Only (1-Step).
+  const [leavePolicy, setLeavePolicy] = useState<
+    'MANAGER_ONLY' | 'MANAGER_THEN_HR' | 'HR_ONLY' | null
+  >(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetchCurrentWorkspace()
+      .then((current) => {
+        if (!cancelled) {
+          setLeavePolicy(current.workspace.leaveApprovalPolicy ?? 'MANAGER_ONLY');
+        }
+      })
+      .catch(() => {
+        // Policy unknown: the badge falls back to a neutral label rather
+        // than claiming a pipeline the workspace may not use.
+        if (!cancelled) setLeavePolicy(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [activeTab, setActiveTab] = useState<'PENDING' | 'HISTORY'>('PENDING');
   const toast = useToast();
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -181,17 +206,47 @@ export const LeavesView: React.FC<LeavesViewProps> = ({ isArabic, requests, onDe
       <PageHeader
         title={isArabic ? 'اعتمادات الإجازات' : 'Leave Approvals'}
         subtitle={
-          isArabic
-            ? 'مراجعة طلبات الإجازات عبر خط الموافقات الثنائي (المدير المباشر ثم الموارد البشرية)'
-            : 'Review employee leave requests across the 2-stage line manager and HR approval pipeline'
+          leavePolicy === 'MANAGER_ONLY'
+            ? isArabic
+              ? 'مراجعة طلبات الإجازات — الاعتماد على المدير المباشر فقط (خطوة واحدة)'
+              : 'Review employee leave requests — manager approval only (1-step)'
+            : leavePolicy === 'HR_ONLY'
+              ? isArabic
+                ? 'مراجعة طلبات الإجازات — الاعتماد على الموارد البشرية فقط (خطوة واحدة)'
+                : 'Review employee leave requests — HR approval only (1-step)'
+              : isArabic
+                ? 'مراجعة طلبات الإجازات عبر خط الموافقات الثنائي (المدير المباشر ثم الموارد البشرية)'
+                : 'Review employee leave requests across the 2-stage line manager and HR approval pipeline'
         }
         badge={
           <Badge tone="brand" className="gap-1.5">
             <Send size={11} aria-hidden="true" />
-            <span>{isArabic ? 'خط موافقات ثنائي المراحل مفعّل' : '2-Stage Approval Pipeline Active'}</span>
+            <span>
+              {leavePolicy === 'MANAGER_ONLY'
+                ? isArabic
+                  ? 'اعتماد المدير فقط (خطوة واحدة) مفعّل'
+                  : 'Manager Approval Only (1-Step)'
+                : leavePolicy === 'HR_ONLY'
+                  ? isArabic
+                    ? 'اعتماد الموارد البشرية فقط (خطوة واحدة) مفعّل'
+                    : 'HR Approval Only (1-Step)'
+                  : leavePolicy === 'MANAGER_THEN_HR'
+                    ? isArabic
+                      ? 'خط موافقات ثنائي المراحل مفعّل'
+                      : '2-Stage Approval Pipeline Active'
+                    : isArabic
+                      ? 'خط موافقات الإجازات'
+                      : 'Leave Approval Pipeline'}
+            </span>
           </Badge>
         }
       />
+
+      <StateNotice tone="info">
+        {isArabic
+          ? 'يطلب الموظفون الإجازات من تطبيق Shiftly للجوال — هذه الصفحة لمراجعة الطلبات واعتمادها فقط.'
+          : 'Employees request leave from the Shiftly mobile app — this page is only for reviewing and approving requests.'}
+      </StateNotice>
 
       {/* Tab Filter Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">

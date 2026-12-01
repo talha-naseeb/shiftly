@@ -375,7 +375,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ isArabic }) => {
 
         {/* Structured Desktop Table (>= md) */}
         <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-start border-collapse">
+          <table className="w-full min-w-[920px] text-start border-collapse">
             <thead>
               <tr className="border-b border-line bg-surface-subtle text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                 <th className="py-3 px-4 text-start">{isArabic ? 'التوقيت' : 'Timestamp'}</th>
@@ -588,7 +588,7 @@ export const AuditLogsView: React.FC<AuditLogsViewProps> = ({ isArabic }) => {
 
             {/* Desktop HTTP Table (>= md) */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-start text-xs font-mono tabular-nums border-collapse">
+              <table className="w-full min-w-[820px] text-start text-xs font-mono tabular-nums border-collapse">
                 <thead>
                   <tr className="border-b border-line text-[11px] text-ink-muted uppercase tracking-wider bg-surface-subtle">
                     <th className="py-2.5 px-3 text-start">{isArabic ? 'الوقت' : 'Time'}</th>

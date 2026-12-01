@@ -1,19 +1,19 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Building2, RefreshCw, Search, ShieldCheck } from 'lucide-react';
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Building2, Check, Copy, RefreshCw, Search, ShieldCheck } from 'lucide-react';
 import { AdminWorkspaceSummary, UserSession } from '../api/adminSession';
 import { ApiError } from '../api/client';
 import {
   createPlatformWorkspace,
   fetchPlatformWorkspaces,
+  PlatformCreateWorkspaceResult,
   PlatformWorkspaceRecord,
   PlatformWorkspaceStatus,
   updatePlatformWorkspace,
 } from '../api/workspacesApi';
-import { TemporaryPasswordModal } from './TemporaryPasswordModal';
 import { Badge, BadgeTone } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Card, CardContent } from './ui/Card';
-import { inputClassName, selectClassName } from './ui/FormControls';
+import { FormField, inputClassName, selectClassName } from './ui/FormControls';
 import { PageHeader } from './ui/PageHeader';
 import { EmptyState, StateNotice } from './ui/StateNotice';
 import { cn } from './ui/cn';
@@ -28,6 +28,36 @@ interface PlatformWorkspacesViewProps {
 const STATUSES: PlatformWorkspaceStatus[] = ['ACTIVE', 'SUSPENDED', 'ARCHIVED'];
 
 const BUSINESS_PLANS = PLANS.filter((p) => p.startsWith('BUSINESS') || p === 'ENTERPRISE');
+const WIZARD_STEPS = [
+  { en: 'Business', ar: 'الشركة' },
+  { en: 'Owner account', ar: 'حساب المالك' },
+  { en: 'Plan & seats', ar: 'الخطة والمقاعد' },
+  { en: 'Review', ar: 'المراجعة' },
+] as const;
+
+/** Plan facts mirror the backend entitlements (getEntitlementsForPlan). */
+const PLAN_META: Record<
+  string,
+  { defaultSeats: number; featuresEn: string[]; featuresAr: string[] }
+> = {
+  BUSINESS_STARTER: {
+    defaultSeats: 10,
+    featuresEn: ['Team approvals'],
+    featuresAr: ['اعتمادات الفريق'],
+  },
+  BUSINESS_GROWTH: {
+    defaultSeats: 50,
+    featuresEn: ['Payroll & WPS', 'SSO sign-in', 'Audit log', 'API access'],
+    featuresAr: ['الرواتب وWPS', 'الدخول الموحد SSO', 'سجل التدقيق', 'وصول API'],
+  },
+  ENTERPRISE: {
+    defaultSeats: 10000,
+    featuresEn: ['Everything in Growth', 'Directory sync', 'Custom branding'],
+    featuresAr: ['كل مزايا النمو', 'مزامنة الدليل', 'هوية بصرية مخصصة'],
+  },
+};
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function tenantStatusTone(status: PlatformWorkspaceStatus): BadgeTone {
   if (status === 'ACTIVE') return 'success';
@@ -60,10 +90,15 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     seatsPurchased: '',
   });
   const [creating, setCreating] = useState(false);
-  const [createdPassword, setCreatedPassword] = useState<{
-    password: string;
-    ownerName: string;
-  } | null>(null);
+  const [wizardStep, setWizardStep] = useState(0);
+  const [createdResult, setCreatedResult] = useState<PlatformCreateWorkspaceResult | null>(null);
+  const [passwordCopied, setPasswordCopied] = useState(false);
+  const [passwordCopyError, setPasswordCopyError] = useState(false);
+  const nameFieldId = useId();
+  const nameArFieldId = useId();
+  const ownerEmailFieldId = useId();
+  const ownerNameFieldId = useId();
+  const seatsFieldId = useId();
   const toast = useToast();
   // Action outcomes float as toasts; only the loader failure stays inline in the
   // section it affects.
@@ -200,21 +235,11 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
           ? `تم إنشاء ${result.workspace.name} وتعيين ${result.owner.email} مالكاً.`
           : `Created ${result.workspace.name} — ${result.owner.email} is the owner.`,
       });
-      setCreateForm({
-        name: '',
-        nameAr: '',
-        ownerEmail: '',
-        ownerName: '',
-        planCode: 'BUSINESS_STARTER',
-        seatsPurchased: '',
-      });
+      setCreatedResult(result);
+      setPasswordCopied(false);
+      setPasswordCopyError(false);
+      setWizardStep(WIZARD_STEPS.length);
       await loadTenants();
-      if (result.accountCreated && result.temporaryPassword) {
-        setCreatedPassword({
-          password: result.temporaryPassword,
-          ownerName: result.owner.fullName,
-        });
-      }
     } catch (error) {
       notifyAction({
         type: 'err',
@@ -223,6 +248,60 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
     } finally {
       setCreating(false);
     }
+  };
+
+  // Wizard step gating — presentation only; mirrors the API rules
+  // (name/ownerName min length 2, ownerEmail a real email and never the
+  // operator's own address, seats an integer in 1..100000 when provided).
+  const trimmedName = createForm.name.trim();
+  const trimmedOwnerEmail = createForm.ownerEmail.trim();
+  const trimmedOwnerName = createForm.ownerName.trim();
+  const trimmedSeats = createForm.seatsPurchased.trim();
+  const businessStepValid = trimmedName.length >= 2;
+  const ownerEmailFormatValid = EMAIL_PATTERN.test(trimmedOwnerEmail);
+  const ownerIsOperator =
+    trimmedOwnerEmail.length > 0 &&
+    trimmedOwnerEmail.toLowerCase() === session.user.email.trim().toLowerCase();
+  const ownerNameValid = trimmedOwnerName.length === 0 || trimmedOwnerName.length >= 2;
+  const ownerStepValid = ownerEmailFormatValid && !ownerIsOperator && ownerNameValid;
+  const seatsNumber = Number(trimmedSeats);
+  const seatsStepValid =
+    trimmedSeats.length === 0 ||
+    (Number.isInteger(seatsNumber) && seatsNumber >= 1 && seatsNumber <= 100000);
+  const stepValidity = [businessStepValid, ownerStepValid, seatsStepValid, true];
+  const selectedPlanMeta = PLAN_META[createForm.planCode] ?? PLAN_META.BUSINESS_STARTER;
+
+  const resetWizard = () => {
+    setCreateForm({
+      name: '',
+      nameAr: '',
+      ownerEmail: '',
+      ownerName: '',
+      planCode: 'BUSINESS_STARTER',
+      seatsPurchased: '',
+    });
+    setCreatedResult(null);
+    setPasswordCopied(false);
+    setPasswordCopyError(false);
+    setWizardStep(0);
+  };
+
+  const handleCopyPassword = async () => {
+    if (!createdResult?.temporaryPassword) return;
+    try {
+      await navigator.clipboard.writeText(createdResult.temporaryPassword);
+      setPasswordCopied(true);
+      setPasswordCopyError(false);
+    } catch {
+      setPasswordCopied(false);
+      setPasswordCopyError(true);
+    }
+  };
+
+  const scrollToTenants = () => {
+    document
+      .getElementById('platform-tenants-list')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
   const activeCount = tenants.filter((t) => t.status === 'ACTIVE').length;
@@ -304,97 +383,512 @@ export const PlatformWorkspacesView: React.FC<PlatformWorkspacesViewProps> = ({
               ? 'ينشئ مساحة العمل وحساب مسؤول العميل فقط — لا تتم إضافتك عضواً في مساحة العميل ولا ترى بيانات موظفيه.'
               : 'Creates the workspace and the client admin account only — you are not added as a member and never see the client’s employee data.'}
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-            <input
-              type="text"
-              aria-label={isArabic ? 'اسم الشركة' : 'Business name'}
-              value={createForm.name}
-              onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
-              placeholder={isArabic ? 'اسم الشركة *' : 'Business name *'}
-              className={inputClassName}
-            />
-            <input
-              type="text"
-              aria-label={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
-              value={createForm.nameAr}
-              onChange={(e) => setCreateForm((f) => ({ ...f, nameAr: e.target.value }))}
-              placeholder={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
-              className={inputClassName}
-            />
-            <input
-              type="email"
-              aria-label={isArabic ? 'بريد مسؤول العميل' : 'Client admin email'}
-              value={createForm.ownerEmail}
-              onChange={(e) => setCreateForm((f) => ({ ...f, ownerEmail: e.target.value }))}
-              placeholder={isArabic ? 'بريد مسؤول العميل *' : 'Client admin email *'}
-              className={inputClassName}
-            />
-            <input
-              type="text"
-              aria-label={isArabic ? 'اسم مسؤول العميل' : 'Client admin name'}
-              value={createForm.ownerName}
-              onChange={(e) => setCreateForm((f) => ({ ...f, ownerName: e.target.value }))}
-              placeholder={isArabic ? 'اسم مسؤول العميل' : 'Client admin name'}
-              className={inputClassName}
-            />
-            <select
-              aria-label={isArabic ? 'الخطة' : 'Plan'}
-              value={createForm.planCode}
-              onChange={(e) =>
-                setCreateForm((f) => ({
-                  ...f,
-                  planCode: e.target.value as AdminWorkspaceSummary['planCode'],
-                }))
-              }
-              className={selectClassName}
-            >
-              {BUSINESS_PLANS.map((p) => (
-                <option key={p} value={p}>
-                  {PLAN_LABELS[p] || p}
-                </option>
-              ))}
-            </select>
-            <input
-              type="number"
-              min={1}
-              aria-label={isArabic ? 'المقاعد المشتراة' : 'Seats purchased'}
-              value={createForm.seatsPurchased}
-              onChange={(e) => setCreateForm((f) => ({ ...f, seatsPurchased: e.target.value }))}
-              placeholder={isArabic ? 'المقاعد (اختياري)' : 'Seats (optional)'}
-              className={inputClassName}
-            />
-          </div>
-          <div className="flex justify-end">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => void handleCreate()}
-              disabled={creating}
-            >
-              <span>
-                {creating
-                  ? isArabic
-                    ? 'جاري الإنشاء...'
-                    : 'Creating...'
-                  : isArabic
-                    ? 'إنشاء الشركة'
-                    : 'Create Business'}
-              </span>
-            </Button>
-          </div>
+          {wizardStep < WIZARD_STEPS.length ? (
+            <>
+              <ol
+                className="flex flex-wrap items-center gap-x-2 gap-y-2"
+                aria-label={isArabic ? 'خطوات إضافة شركة' : 'Onboarding steps'}
+              >
+                {WIZARD_STEPS.map((step, idx) => {
+                  const state =
+                    idx < wizardStep ? 'done' : idx === wizardStep ? 'current' : 'upcoming';
+                  return (
+                    <li key={step.en} className="flex items-center gap-2">
+                      <span
+                        className={cn(
+                          'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold',
+                          state === 'done' && 'bg-emerald-600 text-white dark:bg-emerald-500',
+                          state === 'current' && 'bg-brand-600 text-white dark:bg-brand-500',
+                          state === 'upcoming' &&
+                            'border border-line bg-surface-subtle text-ink-muted',
+                        )}
+                        aria-hidden="true"
+                      >
+                        {state === 'done' ? <Check size={12} /> : idx + 1}
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[11px] font-semibold whitespace-nowrap',
+                          state === 'upcoming' ? 'text-ink-muted' : 'text-ink-primary',
+                          idx !== wizardStep && 'hidden sm:inline',
+                        )}
+                      >
+                        {isArabic ? step.ar : step.en}
+                      </span>
+                      {idx < WIZARD_STEPS.length - 1 && (
+                        <span className="mx-1 h-px w-4 sm:w-8 bg-line" aria-hidden="true" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+
+              {wizardStep === 0 && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <FormField
+                      label={isArabic ? 'اسم الشركة' : 'Business name'}
+                      htmlFor={nameFieldId}
+                      required
+                      error={
+                        trimmedName.length === 1
+                          ? isArabic
+                            ? 'يجب أن يكون اسم الشركة حرفين على الأقل.'
+                            : 'Business name must be at least 2 characters.'
+                          : null
+                      }
+                    >
+                      <input
+                        id={nameFieldId}
+                        type="text"
+                        value={createForm.name}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
+                        placeholder={isArabic ? 'مثال: شركة أكمي للتجارة' : 'e.g. Acme Trading Co.'}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                    <FormField
+                      label={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
+                      htmlFor={nameArFieldId}
+                      hint={
+                        isArabic
+                          ? 'اختياري — يظهر في الواجهة العربية.'
+                          : 'Optional — shown in the Arabic interface.'
+                      }
+                    >
+                      <input
+                        id={nameArFieldId}
+                        type="text"
+                        value={createForm.nameAr}
+                        onChange={(e) => setCreateForm((f) => ({ ...f, nameAr: e.target.value }))}
+                        placeholder={isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                  </div>
+                  <p className="text-xs text-ink-muted">
+                    {isArabic
+                      ? 'تُنشأ مساحة العمل بإعدادات سعودية افتراضية (آسيا/الرياض، ريال سعودي) — ويمكن لمسؤول العميل تغيير الدولة والمنطقة الزمنية والعملة لاحقاً من إعدادات مساحة العمل.'
+                      : 'The workspace starts with Saudi defaults (Asia/Riyadh, SAR) — the client admin can change country, timezone, and currency later in Workspace Settings.'}
+                  </p>
+                </div>
+              )}
+
+              {wizardStep === 1 && (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <FormField
+                      label={isArabic ? 'بريد مسؤول العميل' : 'Client admin email'}
+                      htmlFor={ownerEmailFieldId}
+                      required
+                      error={
+                        trimmedOwnerEmail.length > 0 && !ownerEmailFormatValid
+                          ? isArabic
+                            ? 'أدخل بريداً إلكترونياً صحيحاً.'
+                            : 'Enter a valid email address.'
+                          : ownerIsOperator
+                            ? isArabic
+                              ? 'هذا بريدك كمُشغّل للمنصة — يجب أن ينتمي بريد مسؤول العميل إلى العميل.'
+                              : 'This is your own operator email — the client admin email must belong to the client.'
+                            : null
+                      }
+                      hint={
+                        isArabic
+                          ? 'يسجل مسؤول العميل الدخول بهذا البريد.'
+                          : 'The client admin signs in with this email.'
+                      }
+                    >
+                      <input
+                        id={ownerEmailFieldId}
+                        type="email"
+                        value={createForm.ownerEmail}
+                        onChange={(e) =>
+                          setCreateForm((f) => ({ ...f, ownerEmail: e.target.value }))
+                        }
+                        placeholder="owner@client-company.com"
+                        className={inputClassName}
+                      />
+                    </FormField>
+                    <FormField
+                      label={isArabic ? 'اسم مسؤول العميل' : 'Client admin name'}
+                      htmlFor={ownerNameFieldId}
+                      error={
+                        !ownerNameValid
+                          ? isArabic
+                            ? 'يجب أن يكون الاسم حرفين على الأقل عند إدخاله.'
+                            : 'Name must be at least 2 characters when provided.'
+                          : null
+                      }
+                      hint={
+                        isArabic
+                          ? 'اختياري — اسم العرض لحساب المسؤول.'
+                          : 'Optional — display name for the admin account.'
+                      }
+                    >
+                      <input
+                        id={ownerNameFieldId}
+                        type="text"
+                        value={createForm.ownerName}
+                        onChange={(e) =>
+                          setCreateForm((f) => ({ ...f, ownerName: e.target.value }))
+                        }
+                        placeholder={isArabic ? 'مثال: سارة العتيبي' : 'e.g. Sara Alotaibi'}
+                        className={inputClassName}
+                      />
+                    </FormField>
+                  </div>
+                  <StateNotice tone="info">
+                    {isArabic
+                      ? 'يصبح هذا الشخص مالك مساحة العمل — مسؤول العميل الذي يدير الشركة في Shiftly. لا تتم إضافتك عضواً في مساحة العميل ولا ترى بيانات موظفيه.'
+                      : 'This person becomes the workspace Owner — the client admin who runs the business in Shiftly. You are not added as a member of their workspace and never see their employee data.'}
+                  </StateNotice>
+                </div>
+              )}
+
+              {wizardStep === 2 && (
+                <div className="space-y-3">
+                  <div
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-3"
+                    role="radiogroup"
+                    aria-label={isArabic ? 'الخطة' : 'Plan'}
+                  >
+                    {BUSINESS_PLANS.map((plan) => {
+                      const meta = PLAN_META[plan] ?? PLAN_META.BUSINESS_STARTER;
+                      const selected = createForm.planCode === plan;
+                      return (
+                        <button
+                          key={plan}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          onClick={() => setCreateForm((f) => ({ ...f, planCode: plan }))}
+                          className={cn(
+                            'rounded-xl border p-3.5 text-start transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 dark:focus-visible:ring-brand-400',
+                            selected
+                              ? 'border-brand-600 bg-brand-50 ring-1 ring-brand-600/40 dark:bg-brand-500/10'
+                              : 'border-line bg-surface-card hover:bg-surface-subtle',
+                          )}
+                        >
+                          <span className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-ink-primary">
+                              {PLAN_LABELS[plan] || plan}
+                            </span>
+                            {selected && (
+                              <Check
+                                size={14}
+                                className="text-brand-600 dark:text-brand-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </span>
+                          <span className="mt-1 block text-[11px] text-ink-muted">
+                            {isArabic
+                              ? 'يشمل ' +
+                                meta.defaultSeats.toLocaleString('ar-EG') +
+                                ' مقعداً افتراضياً'
+                              : 'Includes ' +
+                                meta.defaultSeats.toLocaleString() +
+                                ' seats by default'}
+                          </span>
+                          <span className="mt-2 block space-y-0.5">
+                            {(isArabic ? meta.featuresAr : meta.featuresEn).map((feature) => (
+                              <span key={feature} className="block text-[11px] text-ink-secondary">
+                                • {feature}
+                              </span>
+                            ))}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <FormField
+                    label={isArabic ? 'المقاعد المشتراة' : 'Seats purchased'}
+                    htmlFor={seatsFieldId}
+                    error={
+                      !seatsStepValid
+                        ? isArabic
+                          ? 'أدخل عدداً صحيحاً بين 1 و100000 أو اترك الحقل فارغاً.'
+                          : 'Enter a whole number between 1 and 100,000, or leave it empty.'
+                        : null
+                    }
+                    hint={
+                      isArabic
+                        ? 'اختياري — اتركه فارغاً لاستخدام افتراضي الخطة. أي رقم هنا يتجاوز حد المقاعد.'
+                        : 'Optional — leave empty to use the plan default. A number here overrides the seat cap.'
+                    }
+                  >
+                    <input
+                      id={seatsFieldId}
+                      type="number"
+                      min={1}
+                      max={100000}
+                      value={createForm.seatsPurchased}
+                      onChange={(e) =>
+                        setCreateForm((f) => ({ ...f, seatsPurchased: e.target.value }))
+                      }
+                      placeholder={isArabic ? 'افتراضي الخطة' : 'Plan default'}
+                      className={cn(inputClassName, 'sm:max-w-xs')}
+                    />
+                  </FormField>
+                </div>
+              )}
+
+              {wizardStep === 3 && (
+                <div className="space-y-3">
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line bg-surface-subtle/60 p-4">
+                    <div>
+                      <dt className="text-[11px] font-semibold text-ink-muted">
+                        {isArabic ? 'اسم الشركة' : 'Business name'}
+                      </dt>
+                      <dd className="text-xs font-semibold text-ink-primary">{trimmedName}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold text-ink-muted">
+                        {isArabic ? 'اسم الشركة بالعربية' : 'Business name (Arabic)'}
+                      </dt>
+                      <dd className="text-xs font-semibold text-ink-primary">
+                        {createForm.nameAr.trim() || '—'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold text-ink-muted">
+                        {isArabic ? 'مسؤول العميل (المالك)' : 'Client admin (Owner)'}
+                      </dt>
+                      <dd className="text-xs font-semibold text-ink-primary">
+                        {trimmedOwnerName ? trimmedOwnerName + ' · ' : ''}
+                        {trimmedOwnerEmail}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[11px] font-semibold text-ink-muted">
+                        {isArabic ? 'الخطة والمقاعد' : 'Plan & seats'}
+                      </dt>
+                      <dd className="text-xs font-semibold text-ink-primary">
+                        {PLAN_LABELS[createForm.planCode] || createForm.planCode}
+                        {' · '}
+                        {trimmedSeats
+                          ? isArabic
+                            ? trimmedSeats + ' مقعداً'
+                            : trimmedSeats + ' seats'
+                          : isArabic
+                            ? 'افتراضي الخطة (' +
+                              selectedPlanMeta.defaultSeats.toLocaleString('ar-EG') +
+                              ')'
+                            : 'Plan default (' +
+                              selectedPlanMeta.defaultSeats.toLocaleString() +
+                              ')'}
+                      </dd>
+                    </div>
+                  </dl>
+                  <StateNotice tone="info">
+                    {isArabic
+                      ? 'عند الإنشاء تصبح مساحة العمل نشطة فوراً. إذا كان البريد جديداً، تُنشأ كلمة مرور مؤقتة لمرة واحدة وتظهر لك في الخطوة التالية — ويُلزم المسؤول بتغييرها عند أول تسجيل دخول.'
+                      : 'On create, the workspace goes live immediately (status ACTIVE). If the email is new, a one-time temporary password is generated and shown to you on the next step — the owner must change it at first sign-in.'}
+                  </StateNotice>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setWizardStep((s) => Math.max(0, s - 1))}
+                  disabled={wizardStep === 0 || creating}
+                >
+                  <span>{isArabic ? 'رجوع' : 'Back'}</span>
+                </Button>
+                {wizardStep < WIZARD_STEPS.length - 1 ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      setWizardStep((s) => Math.min(WIZARD_STEPS.length - 1, s + 1))
+                    }
+                    disabled={!stepValidity[wizardStep]}
+                  >
+                    <span>{isArabic ? 'متابعة' : 'Continue'}</span>
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => void handleCreate()}
+                    disabled={creating || !businessStepValid || !ownerStepValid || !seatsStepValid}
+                  >
+                    <span>
+                      {creating
+                        ? isArabic
+                          ? 'جاري الإنشاء...'
+                          : 'Creating...'
+                        : isArabic
+                          ? 'إنشاء الشركة'
+                          : 'Create Business'}
+                    </span>
+                  </Button>
+                )}
+              </div>
+            </>
+          ) : createdResult ? (
+            <div className="space-y-4">
+              <StateNotice
+                tone="success"
+                title={
+                  isArabic
+                    ? createdResult.workspace.name + ' أصبحت نشطة الآن'
+                    : createdResult.workspace.name + ' is live'
+                }
+              >
+                {isArabic
+                  ? 'مساحة العمل نشطة على خطة ' +
+                    (PLAN_LABELS[createForm.planCode] || createForm.planCode) +
+                    '، و' +
+                    createdResult.owner.email +
+                    ' هو المالك.'
+                  : 'The workspace is ACTIVE on the ' +
+                    (PLAN_LABELS[createForm.planCode] || createForm.planCode) +
+                    ' plan, and ' +
+                    createdResult.owner.email +
+                    ' is the Owner.'}
+              </StateNotice>
+
+              <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 rounded-xl border border-line bg-surface-subtle/60 p-4">
+                <div>
+                  <dt className="text-[11px] font-semibold text-ink-muted">
+                    {isArabic ? 'مساحة العمل' : 'Workspace'}
+                  </dt>
+                  <dd className="text-xs font-semibold text-ink-primary">
+                    {createdResult.workspace.name}
+                    {' · '}
+                    {createdResult.workspace.slug}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold text-ink-muted">
+                    {isArabic ? 'المالك' : 'Owner'}
+                  </dt>
+                  <dd className="text-xs font-semibold text-ink-primary">
+                    {createdResult.owner.fullName}
+                    {' · '}
+                    {createdResult.owner.email}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold text-ink-muted">
+                    {isArabic ? 'الخطة والمقاعد' : 'Plan & seats'}
+                  </dt>
+                  <dd className="text-xs font-semibold text-ink-primary">
+                    {PLAN_LABELS[createForm.planCode] || createForm.planCode}
+                    {' · '}
+                    {trimmedSeats
+                      ? isArabic
+                        ? trimmedSeats + ' مقعداً'
+                        : trimmedSeats + ' seats'
+                      : isArabic
+                        ? 'افتراضي الخطة (' +
+                          selectedPlanMeta.defaultSeats.toLocaleString('ar-EG') +
+                          ')'
+                        : 'Plan default (' + selectedPlanMeta.defaultSeats.toLocaleString() + ')'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-[11px] font-semibold text-ink-muted">
+                    {isArabic ? 'الحالة' : 'Status'}
+                  </dt>
+                  <dd className="text-xs font-semibold text-ink-primary">
+                    <Badge tone="success">ACTIVE</Badge>
+                  </dd>
+                </div>
+              </dl>
+
+              {createdResult.accountCreated && createdResult.temporaryPassword ? (
+                <div className="space-y-3">
+                  <p className="text-xs font-semibold text-ink-primary">
+                    {isArabic
+                      ? 'كلمة المرور المؤقتة لمسؤول العميل'
+                      : "Client admin's temporary password"}
+                  </p>
+                  <div className="flex items-center gap-2 rounded-xl border border-line bg-surface-subtle px-3.5 py-3">
+                    <code className="flex-1 select-all break-all font-mono text-sm font-bold tracking-wide text-ink-primary tabular-nums">
+                      {createdResult.temporaryPassword}
+                    </code>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleCopyPassword()}
+                      aria-label={isArabic ? 'نسخ كلمة المرور' : 'Copy password'}
+                    >
+                      {passwordCopied ? (
+                        <Check size={14} aria-hidden="true" />
+                      ) : (
+                        <Copy size={14} aria-hidden="true" />
+                      )}
+                      <span>
+                        {passwordCopied
+                          ? isArabic
+                            ? 'تم النسخ'
+                            : 'Copied'
+                          : isArabic
+                            ? 'نسخ'
+                            : 'Copy'}
+                      </span>
+                    </Button>
+                  </div>
+                  {passwordCopyError && (
+                    <StateNotice tone="error">
+                      {isArabic
+                        ? 'تعذر النسخ التلقائي — انسخ كلمة المرور يدوياً.'
+                        : 'Automatic copy failed — copy the password manually.'}
+                    </StateNotice>
+                  )}
+                  <StateNotice tone="warning">
+                    {isArabic
+                      ? 'تظهر كلمة المرور مرة واحدة فقط هنا. تُرسل أيضاً رسالة ترحيب بالبريد إلى مسؤول العميل — شارك كلمة المرور معه بشكل آمن إذا لزم الأمر.'
+                      : 'This password is shown once, here. A welcome email is also queued to the client admin — share the password with them securely if needed.'}
+                  </StateNotice>
+                  <ol className="list-decimal space-y-1 ps-5 text-xs leading-relaxed text-ink-secondary">
+                    <li>
+                      {isArabic
+                        ? 'شارك كلمة المرور المؤقتة مع مسؤول العميل بشكل آمن — تظهر مرة واحدة فقط.'
+                        : 'Share the temporary password with the client admin securely — it is shown only once.'}
+                    </li>
+                    <li>
+                      {isArabic
+                        ? 'يسجل المسؤول الدخول إلى Shiftly ببريده وكلمة المرور المؤقتة.'
+                        : 'They sign in to Shiftly with their email and the temporary password.'}
+                    </li>
+                    <li>
+                      {isArabic
+                        ? 'يُلزم بتعيين كلمة مرور جديدة عند أول تسجيل دخول، ثم يصل إلى مساحة عمله كمالك ويمكنه دعوة فريقه وإضافة الموظفين.'
+                        : 'They must set a new password at first sign-in, then land in their workspace as Owner and can invite their team and add employees.'}
+                    </li>
+                  </ol>
+                </div>
+              ) : (
+                <StateNotice tone="info">
+                  {isArabic
+                    ? 'كان لدى ' +
+                      createdResult.owner.email +
+                      ' حساب Shiftly مسبقاً، لذا لم تُنشأ كلمة مرور جديدة. أصبح الحساب مالكاً لمساحة العمل هذه ويسجل الدخول بكلمة مروره الحالية.'
+                    : createdResult.owner.email +
+                      ' already had a Shiftly account, so no new password was created. The account is now Owner of this workspace and signs in with its existing password.'}
+                </StateNotice>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={scrollToTenants}>
+                  <span>{isArabic ? 'عرض قائمة العملاء' : 'View tenants list'}</span>
+                </Button>
+                <Button variant="primary" size="sm" onClick={resetWizard}>
+                  <span>{isArabic ? 'إضافة شركة أخرى' : 'Onboard another business'}</span>
+                </Button>
+              </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 
-      {createdPassword && (
-        <TemporaryPasswordModal
-          password={createdPassword.password}
-          employeeName={createdPassword.ownerName}
-          isArabic={isArabic}
-          onClose={() => setCreatedPassword(null)}
-        />
-      )}
-
-      <Card>
+      <Card id="platform-tenants-list">
         <CardContent className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">

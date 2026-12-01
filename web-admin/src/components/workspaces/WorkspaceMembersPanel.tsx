@@ -190,7 +190,7 @@ export const WorkspaceMembersPanel: React.FC<WorkspaceMembersPanelProps> = ({
 
             {/* Desktop Table (>= md) */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="w-full text-xs text-start border-collapse">
+              <table className="w-full min-w-[860px] text-xs text-start border-collapse">
                 <thead>
                   <tr className="border-b border-line bg-surface-subtle text-[11px] font-bold text-ink-muted uppercase tracking-wider">
                     <th className="py-2.5 px-3 text-start">{isArabic ? 'العضو' : 'Member'}</th>
