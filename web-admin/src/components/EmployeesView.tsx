@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   Eye,
   KeyRound,
+  MoreVertical,
   Pencil,
   Plus,
   RefreshCw,
@@ -92,7 +93,57 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
   const [selected, setSelected] = useState<AdminEmployee | null>(null);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
   const [pendingRowId, setPendingRowId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<{
+    employee: AdminEmployee;
+    top: number;
+    left: number;
+  } | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const toast = useToast();
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpenMenu(null);
+    };
+    const handleClose = () => setOpenMenu(null);
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleClose, true);
+    window.addEventListener('resize', handleClose);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleClose, true);
+      window.removeEventListener('resize', handleClose);
+    };
+  }, [openMenu]);
+
+  const toggleRowMenu = (
+    event: React.MouseEvent<HTMLButtonElement>,
+    employee: AdminEmployee,
+  ) => {
+    event.stopPropagation();
+    if (openMenu?.employee.id === employee.id) {
+      setOpenMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 224;
+    const menuHeight = 276;
+    const openUp = rect.bottom + menuHeight + 12 > window.innerHeight;
+    const top = openUp
+      ? Math.max(8, rect.top - menuHeight - 6)
+      : Math.min(window.innerHeight - menuHeight - 8, rect.bottom + 6);
+    const rawLeft = isArabic ? rect.left : rect.right - menuWidth;
+    const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rawLeft));
+    setOpenMenu({ employee, top, left });
+  };
   const [temporaryPassword, setTemporaryPassword] = useState<TemporaryCredential>(null);
   const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
   const [checklistTarget, setChecklistTarget] = useState<AdminEmployee | null>(null);
@@ -686,114 +737,28 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
                     </span>
                   </td>
                   <td
-                    className="px-4 py-3.5"
+                    className="px-4 py-3.5 text-end"
                     onClick={(event) => event.stopPropagation()}
                   >
-                    <div className="flex items-center justify-end gap-1">
+                    <div className="inline-flex items-center justify-end">
                       <button
                         type="button"
-                        onClick={() => {
-                          setSelected(employee);
-                          setDrawer('profile');
-                        }}
-                        aria-label={
-                          isArabic ? `عرض ملف ${employee.name}` : `View ${employee.name}'s profile`
-                        }
-                        title={isArabic ? 'عرض الملف' : 'View profile'}
-                        className={ROW_ACTION_CLASS}
-                      >
-                        <Eye size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelected(employee);
-                          setDrawer('edit');
-                        }}
-                        aria-label={
-                          isArabic ? `تعديل ملف ${employee.name}` : `Edit ${employee.name}'s profile`
-                        }
-                        title={isArabic ? 'تعديل الملف' : 'Edit profile'}
-                        className={ROW_ACTION_CLASS}
-                      >
-                        <Pencil size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelected(employee);
-                          setDrawer('change');
-                        }}
+                        onClick={(event) => toggleRowMenu(event, employee)}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenu?.employee.id === employee.id}
                         aria-label={
                           isArabic
-                            ? `تغيير توظيف ${employee.name}`
-                            : `Employment change for ${employee.name}`
+                            ? `إجراءات ${employee.name}`
+                            : `Actions for ${employee.name}`
                         }
-                        title={isArabic ? 'تغيير التوظيف' : 'Employment change'}
-                        className={ROW_ACTION_CLASS}
-                      >
-                        <ArrowRightLeft size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleResetPassword(employee)}
-                        disabled={isMutating(employee)}
-                        aria-label={
-                          isArabic
-                            ? `إعادة تعيين كلمة مرور ${employee.name}`
-                            : `Reset password for ${employee.name}`
-                        }
-                        title={isArabic ? 'إعادة تعيين كلمة المرور' : 'Reset password'}
-                        className={ROW_ACTION_CLASS}
-                      >
-                        <KeyRound size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void openChecklist(employee)}
-                        aria-label={
-                          isArabic
-                            ? `قائمة مهام ${employee.name}`
-                            : `Onboarding / Offboarding Checklist for ${employee.name}`
-                        }
-                        title={isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding Checklist'}
-                        className={ROW_ACTION_CLASS}
-                      >
-                        <ClipboardCheck size={15} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void openStatusDialog(employee)}
-                        aria-label={
-                          employee.status === 'INACTIVE'
-                            ? isArabic
-                              ? `إعادة تنشيط ${employee.name}`
-                              : `Reactivate ${employee.name}`
-                            : isArabic
-                              ? `إلغاء تنشيط ${employee.name}`
-                              : `Deactivate ${employee.name}`
-                        }
-                        title={
-                          employee.status === 'INACTIVE'
-                            ? isArabic
-                              ? 'إعادة التنشيط'
-                              : 'Reactivate'
-                            : isArabic
-                              ? 'إلغاء التنشيط'
-                              : 'Deactivate'
-                        }
+                        title={isArabic ? 'الإجراءات' : 'Actions'}
                         className={cn(
                           ROW_ACTION_CLASS,
-                          employee.status === 'INACTIVE'
-                            ? 'hover:text-emerald-600 dark:hover:text-emerald-400'
-                            : 'hover:text-rose-600 dark:hover:text-rose-400',
+                          openMenu?.employee.id === employee.id &&
+                            'bg-surface-subtle text-ink-primary',
                         )}
                       >
-                        {employee.status === 'INACTIVE' ? (
-                          <UserCheck size={15} aria-hidden="true" />
-                        ) : (
-                          <UserX size={15} aria-hidden="true" />
-                        )}
+                        <MoreVertical size={16} aria-hidden="true" />
                       </button>
                     </div>
                   </td>
@@ -802,6 +767,119 @@ export const EmployeesView: React.FC<EmployeesViewProps> = ({
             </tbody>
           </table>
         </div>
+
+        {openMenu && (
+          <div
+            ref={menuRef}
+            role="menu"
+            style={{ top: openMenu.top, left: openMenu.left }}
+            className="fixed z-50 w-56 rounded-xl border border-line bg-surface-card p-1.5 shadow-xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                setSelected(target);
+                setDrawer('profile');
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-subtle"
+            >
+              <Eye size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>{isArabic ? 'عرض الملف' : 'View profile'}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                setSelected(target);
+                setDrawer('edit');
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-subtle"
+            >
+              <Pencil size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>{isArabic ? 'تعديل الملف' : 'Edit profile'}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                setSelected(target);
+                setDrawer('change');
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-subtle"
+            >
+              <ArrowRightLeft size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>{isArabic ? 'تغيير التوظيف' : 'Employment change'}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              title={isArabic ? 'إعادة تعيين كلمة المرور' : 'Reset password'}
+              disabled={isMutating(openMenu.employee)}
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                void handleResetPassword(target);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <KeyRound size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>{isArabic ? 'إعادة تعيين كلمة المرور' : 'Reset password'}</span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              title={isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding Checklist'}
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                void openChecklist(target);
+              }}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold text-ink-primary transition-colors hover:bg-surface-subtle"
+            >
+              <ClipboardCheck size={14} className="shrink-0 text-ink-muted" aria-hidden="true" />
+              <span>{isArabic ? 'قائمة المهام' : 'Onboarding / Offboarding'}</span>
+            </button>
+            <div className="my-1 border-t border-line" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = openMenu.employee;
+                setOpenMenu(null);
+                void openStatusDialog(target);
+              }}
+              className={cn(
+                'flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-start text-xs font-semibold transition-colors',
+                openMenu.employee.status === 'INACTIVE'
+                  ? 'text-emerald-700 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10'
+                  : 'text-rose-700 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10',
+              )}
+            >
+              {openMenu.employee.status === 'INACTIVE' ? (
+                <UserCheck size={14} className="shrink-0" aria-hidden="true" />
+              ) : (
+                <UserX size={14} className="shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {openMenu.employee.status === 'INACTIVE'
+                  ? isArabic
+                    ? 'إعادة التنشيط'
+                    : 'Reactivate'
+                  : isArabic
+                    ? 'إلغاء التنشيط'
+                    : 'Deactivate'}
+              </span>
+            </button>
+          </div>
+        )}
 
         <div className="mt-4 flex flex-col items-center justify-between gap-3 border-t border-line pt-4 text-xs text-ink-secondary sm:flex-row">
           <span className="tabular-nums">

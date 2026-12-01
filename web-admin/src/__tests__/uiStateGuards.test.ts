@@ -432,14 +432,21 @@ describe('Web Admin UI state guards', () => {
       await Promise.resolve();
     });
 
-    const checklistBtns = Array.from(
-      container.querySelectorAll('button[title="Onboarding / Offboarding Checklist"]'),
+    const actionMenuBtns = Array.from(
+      container.querySelectorAll('button[title="Actions"]'),
     ) as HTMLButtonElement[];
-    expect(checklistBtns).toHaveLength(2);
+    expect(actionMenuBtns).toHaveLength(2);
 
-    // Open Alice's checklist and resolve it
+    // Open Alice's checklist via row actions dropdown and resolve it
     await act(async () => {
-      checklistBtns[0].click();
+      actionMenuBtns[0].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
       aliceTasksDeferred.resolve([
         { id: 'task-alice-1', title: 'Alice Secret Task', flow: 'ONBOARDING', status: 'PENDING', category: 'HR' },
       ]);
@@ -456,7 +463,14 @@ describe('Web Admin UI state guards', () => {
     });
 
     await act(async () => {
-      checklistBtns[1].click();
+      actionMenuBtns[1].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
     });
 
     // Must NOT leak Alice's task while Bob is loading or if Bob rejects
@@ -483,14 +497,28 @@ describe('Web Admin UI state guards', () => {
     ) as HTMLButtonElement;
     await act(async () => {
       closeBtn2.click();
-      checklistBtns[0].click();
+      actionMenuBtns[0].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
     });
     const closeBtn3 = Array.from(container.querySelectorAll('button')).find(
       (b) => b.textContent?.trim() === 'Close',
     ) as HTMLButtonElement;
     await act(async () => {
       closeBtn3.click();
-      checklistBtns[1].click();
+      actionMenuBtns[1].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
       bobFast.resolve([
         { id: 'task-bob-1', title: 'Bob Own Task', flow: 'ONBOARDING', status: 'PENDING', category: 'HR' },
       ]);
@@ -737,13 +765,20 @@ describe('Web Admin UI state guards', () => {
       await Promise.resolve();
     });
 
-    const checklistBtns = Array.from(
-      container.querySelectorAll('button[title="Onboarding / Offboarding Checklist"]'),
+    const actionMenuBtns = Array.from(
+      container.querySelectorAll('button[title="Actions"]'),
     ) as HTMLButtonElement[];
 
     // 1) Open Alice, submit task (pending), click Close, then open Bob -> + Add Task must NOT be stuck disabled
     await act(async () => {
-      checklistBtns[0].click();
+      actionMenuBtns[0].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
       await Promise.resolve();
     });
 
@@ -771,7 +806,14 @@ describe('Web Admin UI state guards', () => {
 
     // Open Bob while Alice's addChecklistTask is still pending, then start Bob's own addChecklistTask
     await act(async () => {
-      checklistBtns[1].click();
+      actionMenuBtns[1].click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
       await Promise.resolve();
     });
 
@@ -1598,6 +1640,12 @@ describe('Web Admin UI state guards', () => {
       await Promise.resolve();
     });
 
+    const actionMenuBtn = container.querySelector(
+      'button[title="Actions"]',
+    ) as HTMLButtonElement;
+    await act(async () => {
+      actionMenuBtn.click();
+    });
     const checklistBtn = container.querySelector(
       'button[title="Onboarding / Offboarding Checklist"]',
     ) as HTMLButtonElement;
@@ -1644,7 +1692,14 @@ describe('Web Admin UI state guards', () => {
 
     mockGetEmployeeChecklist.mockResolvedValue([]);
     await act(async () => {
-      checklistBtn.click();
+      actionMenuBtn.click();
+    });
+    await act(async () => {
+      (
+        container.querySelector(
+          'button[title="Onboarding / Offboarding Checklist"]',
+        ) as HTMLButtonElement
+      ).click();
       await Promise.resolve();
     });
 
@@ -1851,6 +1906,11 @@ describe('Web Admin UI state guards', () => {
       await Promise.resolve();
     });
 
+    const actionMenuBtn = container.querySelector('button[title="Actions"]') as HTMLButtonElement;
+    expect(actionMenuBtn).toBeTruthy();
+    await act(async () => {
+      actionMenuBtn.click();
+    });
     const resetBtn = container.querySelector('button[title="Reset password"]') as HTMLButtonElement;
     expect(resetBtn).toBeTruthy();
 

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Users } from 'lucide-react';
 import {
   WorkspaceMemberRecord,
@@ -38,37 +38,88 @@ export const WorkspaceMembersPanel: React.FC<WorkspaceMembersPanelProps> = ({
   busy,
   onSaveMember,
 }) => {
-  return (
-    <Card>
-      <CardHeader
-        title={`${workspaceName} — ${isArabic ? 'الأعضاء والأدوار' : 'Members & Roles'}`}
-        subtitle={
-          isArabic
-            ? 'إدارة صلاحيات الأعضاء وهيكل التقارير في هذه الشركة.'
-            : 'Manage member roles, status, and reporting hierarchy for this company.'
-        }
-        action={
-          <Badge tone="neutral" className="tabular-nums">
-            {members.length} {isArabic ? 'عضو' : 'members'}
-          </Badge>
-        }
-      />
+  const [memberStep, setMemberStep] = useState<'all' | 'active' | 'suspended'>('all');
+  const activeCount = members.filter((m) => m.status === 'ACTIVE').length;
+  const suspendedCount = members.filter((m) => m.status === 'SUSPENDED').length;
+  const visibleMembers =
+    memberStep === 'active'
+      ? members.filter((m) => m.status === 'ACTIVE')
+      : memberStep === 'suspended'
+        ? members.filter((m) => m.status === 'SUSPENDED')
+        : members;
 
-      <CardContent>
-        {members.length === 0 ? (
-          <EmptyState
-            icon={<Users size={20} />}
-            title={
-              isArabic
-                ? 'لا يوجد أعضاء في مساحة العمل هذه بعد.'
-                : 'No members in this workspace yet.'
-            }
-          />
-        ) : (
-          <>
-            {/* Mobile Stacked Member Cards (< md) */}
-            <div className="md:hidden space-y-3">
-              {members.map((m) => {
+  return (
+    <div className="space-y-4">
+      <div className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-surface-subtle border border-line">
+        {(
+          [
+            {
+              id: 'all',
+              en: `1. All Members (${members.length})`,
+              ar: `1. جميع الأعضاء (${members.length})`,
+            },
+            {
+              id: 'active',
+              en: `2. Active (${activeCount})`,
+              ar: `2. النشطون (${activeCount})`,
+            },
+            {
+              id: 'suspended',
+              en: `3. Suspended (${suspendedCount})`,
+              ar: `3. المعلّقون (${suspendedCount})`,
+            },
+          ] as const
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setMemberStep(tab.id)}
+            className={cn(
+              'px-3.5 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer',
+              memberStep === tab.id
+                ? 'bg-brand-900 dark:bg-brand-600 text-white shadow-sm'
+                : 'text-ink-secondary hover:text-ink-primary hover:bg-surface-card',
+            )}
+          >
+            {isArabic ? tab.ar : tab.en}
+          </button>
+        ))}
+      </div>
+
+      <Card>
+        <CardHeader
+          title={`${workspaceName} — ${isArabic ? 'الأعضاء والأدوار' : 'Members & Roles'}`}
+          subtitle={
+            isArabic
+              ? 'إدارة صلاحيات الأعضاء وهيكل التقارير في هذه الشركة.'
+              : 'Manage member roles, status, and reporting hierarchy for this company.'
+          }
+          action={
+            <Badge tone="neutral" className="tabular-nums">
+              {visibleMembers.length} {isArabic ? 'عضو' : 'members'}
+            </Badge>
+          }
+        />
+
+        <CardContent>
+          {visibleMembers.length === 0 ? (
+            <EmptyState
+              icon={<Users size={20} />}
+              title={
+                memberStep === 'suspended'
+                  ? isArabic
+                    ? 'لا يوجد أعضاء معلّقون في مساحة العمل هذه.'
+                    : 'No suspended members in this workspace.'
+                  : isArabic
+                    ? 'لا يوجد أعضاء في مساحة العمل هذه بعد.'
+                    : 'No members in this workspace yet.'
+              }
+            />
+          ) : (
+            <>
+              {/* Mobile Stacked Member Cards (< md) */}
+              <div className="md:hidden space-y-3">
+                {visibleMembers.map((m) => {
                 const draft = memberDrafts[m.id] ?? {
                   role: m.role,
                   status: m.status,
@@ -203,7 +254,7 @@ export const WorkspaceMembersPanel: React.FC<WorkspaceMembersPanelProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
-                  {members.map((m) => {
+                  {visibleMembers.map((m) => {
                     const draft = memberDrafts[m.id] ?? {
                       role: m.role,
                       status: m.status,
@@ -313,5 +364,6 @@ export const WorkspaceMembersPanel: React.FC<WorkspaceMembersPanelProps> = ({
         )}
       </CardContent>
     </Card>
+    </div>
   );
 };
